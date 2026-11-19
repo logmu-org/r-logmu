@@ -27,7 +27,8 @@ Must be after \code{exp_start}.}
 
 \item{on_unreadable}{What to do about columns whose type \strong{logmu} cannot
 read (anything other than \code{double}, \code{integer}, \code{logical}, \code{character},
-\code{factor}, \code{datey} or \code{durationy}): \code{"error"} (the default) rejects them,
+\code{factor}, \code{datey}, \code{durationy}, \code{categorical_encoded} or \code{naxp_encoded}):
+\code{"error"} (the default) rejects them,
 \code{"warn"} keeps them with a warning, and \code{"ignore"} keeps them silently. The
 special columns (\code{birth}, the \verb{E2R_*} columns, \code{count}) are always checked.}
 

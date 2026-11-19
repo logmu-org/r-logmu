@@ -53,6 +53,7 @@ inline bool isSlotAligned(Op op)
     switch (opInfo(op).category)
     {
         case OpCategory::Finalise: return false;
+        case OpCategory::Lookup:
         case OpCategory::Arithmetic:
         case OpCategory::Comparison:
         case OpCategory::Logical:

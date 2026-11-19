@@ -126,6 +126,10 @@ inline void passFoldIntervalComparisons(Tree& tree, const std::vector<Interval>&
         if (!leftType.has_value() || !rightType.has_value()) { continue; }
         if (!detail::comparableUnits(*leftType, *rightType)) { continue; }
 
+        // A CATEGORY IS ORDERED BY RANK, NOT BY CODE, so the code intervals here say nothing about
+        // `<` between categories. Equality is about codes and is folded as for any other count.
+        if (leftType->type == Type::Category && isOrderingComparison(call.op)) { continue; }
+
         const std::optional<bool> answer =
             detail::intervalAnswer(call.op, intervals[leftId], intervals[rightId]);
         if (answer.has_value())

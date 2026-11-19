@@ -100,6 +100,8 @@ using ShareKey = std::tuple<int,                 // which sort of node
                             int,                 // the node's own type's max, a category's cardinality
                             int,                 // a literal payload's type
                             int,                 // a literal payload's type's max
+                            int,                 // the node's own type's category domain
+                            int,                 // a literal payload's type's category domain
                             std::vector<NodeId>>; // canonical arguments
 
 inline int typeTag(const std::optional<TypeFull>& type)
@@ -112,10 +114,16 @@ inline int typeMaxTag(const std::optional<TypeFull>& type)
     return type.has_value() ? type->max : -1;
 }
 
+inline int typeDomainTag(const std::optional<TypeFull>& type)
+{
+    return type.has_value() ? type->domain : noDomain;
+}
+
 inline ShareKey shareKeyOf(const Node& node, std::vector<NodeId> canonicalArgs)
 {
     const int selfType = typeTag(node.type);
     const int selfMax = typeMaxTag(node.type);
+    const int selfDomain = typeDomainTag(node.type);
 
     if (const auto* lit = std::get_if<LitPayload>(&node.payload))
     {
@@ -132,23 +140,23 @@ inline ShareKey shareKeyOf(const Node& node, std::vector<NodeId> canonicalArgs)
         else if (const auto* b = std::get_if<bool>(&lit->value)) { integer = *b ? 1 : 0; }
 
         return ShareKey{0, which, std::move(text), numberBits, integer, selfType, selfMax,
-                        static_cast<int>(lit->type.type), lit->type.max, {}};
+                        static_cast<int>(lit->type.type), lit->type.max, selfDomain, lit->type.domain, {}};
     }
 
     if (const auto* field = std::get_if<FieldPayload>(&node.payload))
     {
         return ShareKey{1, 0, field->name, 0, static_cast<long long>(field->column),
-                        selfType, selfMax, -1, -1, {}};
+                        selfType, selfMax, -1, -1, selfDomain, noDomain, {}};
     }
 
-    if (isTime(node)) { return ShareKey{2, 0, {}, 0, 0, selfType, selfMax, -1, -1, {}}; }
+    if (isTime(node)) { return ShareKey{2, 0, {}, 0, 0, selfType, selfMax, -1, -1, selfDomain, noDomain, {}}; }
 
     if (const auto* obj = std::get_if<ObjPayload>(&node.payload))
     {
         // Two references to the SAME stored object share; two structurally identical objects stored
         // separately do not, since nothing here can see inside one.
         return ShareKey{3, 0, {}, 0, static_cast<long long>(obj->obj),
-                        selfType, selfMax, -1, -1, {}};
+                        selfType, selfMax, -1, -1, selfDomain, noDomain, {}};
     }
 
     if (const auto* param = std::get_if<ParamPayload>(&node.payload))
@@ -161,12 +169,12 @@ inline ShareKey shareKeyOf(const Node& node, std::vector<NodeId> canonicalArgs)
         // Two references to the SAME coefficient DO share, which is right -- one beta is one number
         // wherever it appears.
         return ShareKey{5, 0, {}, 0, static_cast<long long>(param->param),
-                        selfType, selfMax, -1, -1, {}};
+                        selfType, selfMax, -1, -1, selfDomain, noDomain, {}};
     }
 
     const CallPayload& call = std::get<CallPayload>(node.payload);
     return ShareKey{4, static_cast<int>(call.op), {}, 0, 0, selfType, selfMax, -1, -1,
-                    std::move(canonicalArgs)};
+                    selfDomain, noDomain, std::move(canonicalArgs)};
 }
 
 } // namespace detail

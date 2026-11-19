@@ -24,6 +24,12 @@
 #   call(fn, args)    an operation; `fn` is the function name as a string and
 #                     `args` is a list of child it_nodes
 #
+# A category map applied to a pronoun expression, `oac(.i$postcode)`, becomes
+# `call("map_lookup", list(obj(oac), field("postcode")))`: the map is a leaf the
+# engine reads as a parameter, as it does a mortality table. A field of a
+# struct-valued map, `coords(.i$postcode)$easting`, is projected here, so what
+# reaches the engine is a map onto that one field.
+#
 # Two pieces of pronoun sugar are removed while building, so later passes never
 # have to know about them:
 #
@@ -339,6 +345,54 @@ it_classify_value <- function(value, e) {
   it_lit(it_check_constant(value, e))
 }
 
+# ---- category maps ------------------------------------------------------------
+
+# The category map a call head names, or NULL. Only a plain name, or `pkg::name`,
+# can name one; anything else is not a map call.
+it_map_head <- function(head, env) {
+  if (!is.symbol(head) &&
+      !(is.call(head) && identical(head[[1L]], quote(`::`)))) {
+    return(NULL)
+  }
+  value <- tryCatch(eval(head, envir = env), error = function(err) NULL)
+  if (is_category_map(value)) value else NULL
+}
+
+# The field a `$` or `[[` projection names. `[[` takes a constant string, so a
+# field chosen by the data cannot be projected.
+it_projection_field <- function(e, env) {
+  if (identical(e[[1L]], quote(`$`))) {
+    field <- e[[3L]]
+    return(if (is.symbol(field)) as.character(field) else field)
+  }
+  if (it_is_dynamic_expr(e[[3L]], env)) {
+    stop("A map's field must be a constant name, as in `coords(.i$postcode)[[\"easting\"]]`.",
+         call. = FALSE)
+  }
+  field <- eval(e[[3L]], envir = env)
+  if (!is.character(field) || length(field) != 1L || is.na(field)) {
+    stop("A map's field must be a single name.", call. = FALSE)
+  }
+  field
+}
+
+# `map(key)` as a node. Two value types do not reach the engine: a struct is
+# used one field at a time, and an integer has no engine type yet.
+it_map_call <- function(map, e, env) {
+  if (length(e) != 2L) {
+    stop("A category map takes exactly one argument.", call. = FALSE)
+  }
+  value_type <- map_value_type(map)
+  if (identical(value_type, "struct")) {
+    stop("A map whose values are a struct must be used through one field, as in ",
+         "`coords(.i$postcode)$easting`.", call. = FALSE)
+  }
+  if (identical(value_type, "integer")) {
+    stop("An integer-valued map cannot yet be used in a pronoun expression.", call. = FALSE)
+  }
+  it_call("map_lookup", list(it_obj(map), it_build(e[[2L]], env)))
+}
+
 # ---- the builder ------------------------------------------------------------
 
 # Public entry: validate the whole expression for forbidden constructs once,
@@ -384,6 +438,24 @@ it_build <- function(e, env) {
     # `.i$field` -- handled before recursion so `.i` is never seen alone.
     if (it_is_field_access(e)) {
       return(it_field(it_field_name(e)))
+    }
+
+    # A category map applied to a pronoun expression, and a field of one whose
+    # values are a struct. A constant argument is left to fold below, where R
+    # applies the map itself.
+    if (it_is_dynamic_expr(e, env)) {
+      map <- it_map_head(head, env)
+      if (!is.null(map)) return(it_map_call(map, e, env))
+
+      if ((identical(head, quote(`$`)) || identical(head, quote(`[[`))) &&
+          length(e) == 3L && is.call(e[[2L]])) {
+        inner <- e[[2L]]
+        map <- it_map_head(inner[[1L]], env)
+        if (!is.null(map)) {
+          projected <- project_map_field(map, it_projection_field(e, env))
+          return(it_map_call(projected, inner, env))
+        }
+      }
     }
 
     # A maximal sub-expression with no pronouns and no spliced references:
@@ -463,20 +535,32 @@ it_logical_ops <- c(
   "&", "|", "!", "xor", "is.na", "%in%"
 )
 
-# Does the top of the expression produce a logical value?
+# Does the top of the expression produce a logical value? A logical-valued map
+# does.
 it_is_logical <- function(node) {
   switch(node$kind,
     lit = is.logical(node$value),
-    call = node$fn %in% it_logical_ops,
+    call = {
+      if (identical(node$fn, "map_lookup")) {
+        identical(map_value_type(node$args[[1L]]$value), "logical")
+      } else {
+        node$fn %in% it_logical_ops
+      }
+    },
     FALSE
   )
 }
 
-# The values of every obj leaf in the tree (the referenced concept objects).
+# The values of every obj leaf in the tree (the referenced concept objects). A
+# category map is not one: it is a parameter of the lookup that reads it, as a
+# mortality table is of the engine's table lookup, so it is passed over.
 it_obj_leaves <- function(node) {
   switch(node$kind,
     obj = list(node$value),
-    call = unlist(lapply(node$args, it_obj_leaves), recursive = FALSE),
+    call = {
+      args <- if (identical(node$fn, "map_lookup")) node$args[-1L] else node$args
+      unlist(lapply(args, it_obj_leaves), recursive = FALSE)
+    },
     list()
   )
 }
@@ -529,6 +613,11 @@ it_eval <- function(node, .i, .t = NULL, obj_fn = function(o, .i, .t) o) {
       # of the three as R's own `ifelse()` would. A one-individual call is the
       # length-one case of the same rule. An NA condition gives NA, the
       # missing-value policy being that a NaN flows rather than being decided.
+      # A map lookup applies the map itself, which is an R function.
+      if (identical(node$fn, "map_lookup")) {
+        map <- node$args[[1L]]$value
+        return(map(it_eval(node$args[[2L]], .i = .i, .t = .t, obj_fn = obj_fn)))
+      }
       if (node$fn %in% c("if", "ifelse")) {
         cond <- as.logical(it_eval(node$args[[1L]], .i = .i, .t = .t, obj_fn = obj_fn))
         yes <- it_eval(node$args[[2L]], .i = .i, .t = .t, obj_fn = obj_fn)
@@ -632,6 +721,9 @@ it_deparse <- function(node) {
     time  = ".t",
     call  = {
       parts <- vapply(node$args, it_deparse, character(1L))
+      if (identical(node$fn, "map_lookup")) {
+        return(paste0(parts[[1L]], "(", parts[[2L]], ")"))
+      }
       if (identical(node$fn, "if") && length(parts) >= 2L) {
         els <- if (length(parts) >= 3L) paste0(" else ", parts[[3L]]) else ""
         paste0("if (", parts[[1L]], ") ", parts[[2L]], els)

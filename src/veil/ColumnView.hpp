@@ -16,8 +16,8 @@ namespace veil
 {
 
 // Identifies a column within ONE dataset. A batch may span several datasets, so a ColumnId is only
-// meaningful against the ColumnSet of the dataset its calculation reads. String indices are different
-// -- those are scoped to the whole crossing, and numbered by the StringMapping.
+// meaningful against the ColumnSet of the dataset its calculation reads. Domain ids are different --
+// those are scoped to the whole crossing, and numbered by the DomainTable.
 using ColumnId = uint32_t;
 
 // A typed view of one column: a tag, a pointer to a block of `count` values, and nothing else.

@@ -122,6 +122,7 @@ reference:
   - pronoun_expressions
   - variable
   - indicator
+  - categorical_variable
   - is_logmu_function
 - title: Choosing which records to count
   contents:

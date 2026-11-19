@@ -211,6 +211,13 @@ category_codes <- function(domain, text) {
   as.integer(codes)
 }
 
+# The text of every category, in the domain's order where it has one and in
+# code order otherwise.
+categorical_category_labels <- function(domain) {
+  codes <- if (is_ordered_domain(domain)) domain$sorted_codes else seq_len(domain$size)
+  category_text(domain, codes)
+}
+
 # Whether two domains are the same: equal in content, whatever their names. A
 # `naxp` is a domain too, and equals another with the same pattern.
 same_domain <- function(a, b) {

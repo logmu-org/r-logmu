@@ -24,11 +24,12 @@ namespace veil
 // The referenced columns of ONE dataset, ready to read.
 //
 // A batch may span several datasets, so a batch holds one of these per dataset it touches. What it
-// does NOT hold is the StringMapping: string indices are scoped to the whole crossing, so that a
-// literal means the same thing in every calculation and in every dataset.
+// does NOT hold is the DomainTable: domain ids are scoped to the whole crossing, so that a domain
+// means the same thing in every calculation and in every dataset.
 //
-// The set owns the columns it had to convert -- bools, which R holds as int32, and text, which is
-// remapped onto the crossing's shared numbering -- and merely views the ones that needed no copy.
+// The set owns the columns it had to convert -- bools, which R holds as int32, and category codes,
+// which are copied out of whatever integer form the front end holds them in -- and merely views the
+// ones that needed no copy.
 // Owned blocks are held by unique_ptr rather than inline, so a view keeps pointing at the same
 // address when the set grows.
 //
@@ -51,15 +52,17 @@ public:
         return this->add(std::move(name), ColumnView(TypeFull::createBool(), data, count));
     }
 
-    // A text column, encoded to indices into the crossing's StringMapping. Its type is Category
-    // rather than Text: what the core holds IS a category, and the strings it was written as are the
-    // mapping's business. `levels` is the mapping's size, which bounds every code the column can hold
-    // and is what the scan tests a value against to tell a code from a missing one.
-    ColumnId addCodes(std::string name, std::unique_ptr<int32_t[]> values, size_t count, int levels)
+    // A column of category codes in one domain: a declared categorical or a naxp. `type` carries the
+    // domain and the largest code, and every value has already been checked to lie in 0..max.
+    ColumnId addCodes(std::string name, std::unique_ptr<int32_t[]> values, size_t count, TypeFull type)
     {
+        if (type.type != Type::Category)
+        {
+            throw std::logic_error("veil: only a category column holds codes.");
+        }
         const int32_t* data = values.get();
         this->ownedCodes.push_back(std::move(values));
-        return this->add(std::move(name), ColumnView(TypeFull::createCategory(levels), data, count));
+        return this->add(std::move(name), ColumnView(type, data, count));
     }
 
     std::optional<ColumnId> find(std::string_view name) const

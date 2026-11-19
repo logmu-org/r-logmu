@@ -40,16 +40,17 @@ namespace detail
 // -- R's INT_MIN NA sentinel is an R-ism the core must not lean on -- and it catches an R integer NA
 // anyway, since INT_MIN falls far outside both ranges.
 //
-// A CATEGORY IS NOT AMONG THEM, and needs no test here. Its storage is `int`, which has no
-// platform-independent NA representation, so a category has no missing value: a factor column
-// carrying one is refused when it is read, and every code that reaches this is a genuine index into
-// the crossing's StringMapping.
+// A CATEGORY'S INVALID VALUE IS CODE 0, part of every domain's own definition, so a code of 0 counts
+// as missing here exactly as an out-of-range datey does. That is what stops `is_na` on a category
+// column folding to false, and keeps the code-0 records out of the interval a comparison is folded
+// against. The reader has already checked every code lies in 0..max.
 inline bool isValidClick(int clicks, Type type) noexcept
 {
     switch (type)
     {
         case Type::Datey: return isValidDatey(clicks);
         case Type::Durationy: return isValidDurationy(clicks);
+        case Type::Category: return clicks != 0;
         default: return true;
     }
 }
@@ -108,8 +109,9 @@ inline TypeWithConstraints scanBools(const bool* values, size_t count)
 
 // Reads one column's constraints. datey, durationy and category share the integer scan.
 //
-// Text is not a column type: a column of strings reaches the core already encoded to category codes,
-// so Text survives only as the type of a literal a front end wrote, and only until passEncodeText.
+// Text is not a column type: a column of strings is either encoded to category codes by the front end
+// or left unread, so Text survives only as the type of a literal a front end wrote, and only until
+// passEncodeText.
 inline TypeWithConstraints scanColumn(const ColumnView& column)
 {
     switch (column.type.type)

@@ -439,6 +439,7 @@ private:
             case OpCategory::Comparison: this->executeComparison(instruction); return;
             case OpCategory::Selection: this->executeSelection(instruction); return;
             case OpCategory::Conversion: this->executeConversion(instruction); return;
+            case OpCategory::Lookup: this->executeLookup(instruction); return;
             case OpCategory::TimeVector:
             case OpCategory::Finalise: break;
         }
@@ -769,13 +770,13 @@ private:
                 return;
             case Type::Category:
             {
-                // A plain integer equality: every code names a string, and a category column carrying
-                // an NA was refused when it was read, so there is no missing value here to give one
-                // code special behaviour.
+                // A plain integer equality, with code 0 an ordinary code: it equals itself and nothing
+                // else. That is deliberate rather than an oversight of the NaN rules, which a
+                // category's invalid value does not follow; `is_na` is how it is found.
                 //
-                // The op is restated rather than assumed. Ordering a category is refused twice above
-                // this, on type and again at lowering, and this is the third place that would give a
-                // plausible wrong answer instead of a complaint if both ever stopped firing.
+                // The op is restated rather than assumed. An ordering between categories is lowered
+                // to one between their ranks, so a code reaching here under `<` is a lowering fault
+                // that would otherwise give a plausible wrong answer.
                 if (instruction.op != Op::Eq && instruction.op != Op::Ne)
                 {
                     detail::opNotRunnable(instruction.op, "cannot order a category.");
@@ -804,9 +805,30 @@ private:
             case Type::Double: return std::isnan(this->numberAt(operand));
             case Type::Datey: return !isValidDatey(this->clicksAt(operand));
             case Type::Durationy: return !isValidDurationy(this->clicksAt(operand));
+            case Type::Category: return this->clicksAt(operand) == 0;
             default: break;
         }
         throw std::runtime_error("veil: `is_na` does not apply to this type.");
+    }
+
+    // A category map applied to a code. The map is the instruction's parameter, so it never enters a
+    // register; only the code does. The stored value already holds the form the result's type calls
+    // for, which `store` checks rather than trusts.
+    void executeLookup(const Instruction& instruction)
+    {
+        if (instruction.op != Op::MapLookup || instruction.parameter == invalidParameter)
+        {
+            detail::opNotRunnable(instruction.op, "was lowered without its map parameter.");
+        }
+        const CategoryMap& map = this->block.mapAt(instruction.parameter);
+        const ScalarValue& value = map.lookUp(this->clicksAt(instruction.args[0]));
+
+        ScalarValue& target = this->registers.at(instruction.result);
+        if (target.index() != value.index())
+        {
+            throw std::runtime_error("veil: a map lookup wrote a value of the wrong sort into an operand.");
+        }
+        target = value;
     }
 
     // A scalar select copies whichever branch the condition picked. Both branches were computed --

@@ -36,10 +36,13 @@ fit_data <- exp_data(
 )
 
 # Three groups, each with a death, so every coefficient is finite.
+# Text reaches the engine encoded, with its categories declared.
+groups <- categorical(labels = c("a", "b", "c"))
+
 group_data <- exp_data(
   list(
     birth     = datey::datey(c(1945, 1950, 1955, 1940, 1948, 1952, 1938, 1960, 1943)),
-    group     = c("a", "a", "a", "b", "b", "b", "c", "c", "c"),
+    group     = encode(c("a", "a", "a", "b", "b", "b", "c", "c", "c"), groups),
     pension   = c(5000, 12000, 30000, 8000, 15000, 22000, 4000, 9000, 40000),
     E2R_start = datey::datey(rep(2015, 9)),
     E2R_end   = datey::datey(c(2020, 2018, 2020, 2019, 2020, 2020, 2020, 2017, 2020)),

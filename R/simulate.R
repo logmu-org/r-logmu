@@ -77,7 +77,8 @@
 #' set.seed(1)
 #' lives <- data.frame(
 #'   birth   = datey::datey(2015 - sample(60:85, 500, replace = TRUE)),
-#'   sex     = sample(c("male", "female"), 500, replace = TRUE),
+#'   sex     = encode(sample(c("male", "female"), 500, replace = TRUE),
+#'                    categorical(labels = c("female", "male"))),
 #'   pension = round(rlnorm(500, log(12000), 0.7))
 #' )
 #'

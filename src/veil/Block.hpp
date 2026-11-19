@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <vector>
+#include "veil/CategoryMap.hpp"
 #include "veil/ColumnView.hpp" // ColumnId
 #include "veil/Instruction.hpp"
 #include "veil/MortalityTable.hpp"
@@ -191,6 +192,17 @@ public:
 
     size_t tableCount() const noexcept { return this->tableList.size(); }
 
+    // Takes a copy of a category map for a lookup to read, owned for the same reason a table is.
+    MapId addMap(CategoryMap map)
+    {
+        this->mapList.push_back(std::move(map));
+        return static_cast<MapId>(this->mapList.size() - 1);
+    }
+
+    const CategoryMap& mapAt(MapId id) const { return this->mapList.at(id); }
+
+    size_t mapCount() const noexcept { return this->mapList.size(); }
+
     // Declares that this block samples time, and says where the exposure comes from: three scalar
     // operands already bound to the start, end and died columns. The host builds the grid from them
     // once per individual, before the body runs.
@@ -321,6 +333,7 @@ private:
 
     std::vector<Operand> operandList;
     std::vector<MortalityTable> tableList;
+    std::vector<CategoryMap> mapList;
     std::vector<ConstantBinding> constantList;
     std::vector<ParameterBinding> parameterList;
     std::vector<ColumnBinding> columnList;

@@ -69,7 +69,8 @@ diagnosis_class <- "diagnosis"
 #'   list(
 #'     birth     = datey::datey(c(1945, 1950, 1955, 1940, 1948, 1952, 1938, 1960, 1943)),
 #'     male      = c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE),
-#'     sex       = c("m", "f", "m", "f", "m", "m", "f", "m", "f"),
+#'     sex       = encode(c("m", "f", "m", "f", "m", "m", "f", "m", "f"),
+#'                        categorical(labels = c("f", "m"))),
 #'     E2R_start = datey::datey(rep(2015, 9)),
 #'     E2R_end   = datey::datey(c(2020, 2018, 2020, 2019, 2020, 2020, 2020, 2017, 2020)),
 #'     E2R_died  = c(TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE)

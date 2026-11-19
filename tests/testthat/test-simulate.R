@@ -17,11 +17,13 @@ years <- function(x) datey::datey(x)
 clicks_of <- function(x) as.double(unclass(x))
 click_year <- as.double(unclass(datey::durationy(1)))
 
+sexes <- categorical(labels = c("female", "male"))
+
 population <- function(n, seed = 1) {
   set.seed(seed)
   data.frame(
     birth   = years(2015 - sample(60:85, n, replace = TRUE)),
-    sex     = sample(c("male", "female"), n, replace = TRUE),
+    sex     = encode(sample(c("male", "female"), n, replace = TRUE), sexes),
     pension = round(exp(rnorm(n, log(12000), 0.7)))
   )
 }

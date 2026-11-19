@@ -25,6 +25,8 @@
 #' @section Where the values come from:
 #' `.source` may be:
 #'
+#' * a [categorical()] domain, or a `categorical_encoded` vector or column,
+#'   giving every category of the domain, in its order if it has one;
 #' * a **factor**, giving its declared `levels()` in their declared order,
 #'   including any level no record uses;
 #' * a **character** vector or column, giving its distinct values in
@@ -32,10 +34,10 @@
 #' * a **dataset** (`exp_data`, `val_data` or a data frame), giving the column
 #'   named by the field, which requires `variable` to be a plain field.
 #'
-#' Prefer a factor when the breakdown is to be reused across several datasets.
-#' A factor's levels are a property of the column rather than of its contents,
-#' so every dataset yields the same groups in the same order and the results
-#' stay comparable. Two character columns need not.
+#' Prefer a `categorical` domain when the breakdown is to be reused across
+#' several datasets. Its categories are a declaration rather than a property of
+#' any dataset's contents, so every dataset yields the same groups in the same
+#' order and the results stay comparable. Two character columns need not.
 #'
 #' @section Checking:
 #' Three checks guard the grouping, and each runs whenever it has what it
@@ -138,13 +140,17 @@ category_source_values <- function(source, field) {
     source <- source[[field]]
   }
 
-  values <- if (is.factor(source)) {
+  if (is_categorical_encoded(source)) source <- domain(source)
+
+  values <- if (is_categorical(source)) {
+    categorical_category_labels(source)
+  } else if (is.factor(source)) {
     levels(source)
   } else if (is_pure_text(source)) {
     sort(unique(source[!is.na(source)]))
   } else {
-    stop("`.source` must be a factor, a character vector, or a dataset holding one.",
-         call. = FALSE)
+    stop("`.source` must be a `categorical`, an encoded, factor or character vector, or a ",
+         "dataset holding one.", call. = FALSE)
   }
 
   if (length(values) < 1L) {

@@ -18,6 +18,8 @@
 #endif
 
 #include <cpp11.hpp>
+#include <climits>
+#include <cmath>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -29,6 +31,8 @@
 #include "datey.h" // yearsFromClicks, clicksFromYears
 #include "veil/AevRecipe.hpp"
 #include "veil/Block.hpp"
+#include "veil/CategoryDomain.hpp"
+#include "veil/CategoryMap.hpp"
 #include "veil/Cholesky.hpp"
 #include "veil/ColumnScan.hpp"
 #include "veil/ColumnSet.hpp"
@@ -43,7 +47,6 @@
 #include "veil/ObjStore.hpp"
 #include "veil/Op.hpp"
 #include "veil/RecordChunk.hpp"
-#include "veil/StringMapping.hpp"
 #include "veil/TimeGrid.hpp"
 #include "veil/Tree.hpp"
 #include "veil/TypeFull.hpp"
@@ -127,6 +130,9 @@ std::optional<veil::Op> opFromRName(std::string_view name, size_t arity)
     // rejected by the arity check: a value is wanted on both paths.
     if (name == "if" || name == "ifelse") { return veil::Op::Select; }
 
+    // Never written by a user: R's capture builds it when a call's head is a category map.
+    if (name == "map_lookup") { return veil::Op::MapLookup; }
+
     return std::nullopt;
 }
 
@@ -142,6 +148,135 @@ veil::ColumnId resolveColumn(const cpp11::strings& columnNames, const std::strin
     cpp11::stop("Field `.i$%s` is not a column of the data.", name.c_str());
 }
 
+// ---- category domains ----------------------------------------------------------
+//
+// A CATEGORY CROSSES AS CODES PLUS ITS DOMAIN. A `categorical_encoded` vector carries a `categorical`
+// in attribute "domain"; a `naxp_encoded` vector carries its naxp in attribute "naxp". Each domain is
+// read into the crossing's DomainTable, which merges domains equal in content, and the codes cross
+// untouched -- they are already the domain's own.
+//
+// THE NAXP PACKAGE IS CALLED, NOT COPIED. Two things about a naxp need its library: the largest code a
+// pattern can produce, and the code a piece of text encodes to. logmu suggests naxp rather than
+// importing it, and a naxp object can only exist where naxp is installed, so it is always there to
+// call. Both calls happen on the main thread while compiling, never on a worker.
+
+cpp11::function naxpFunction(const char* name)
+{
+    return cpp11::package("naxp")[name];
+}
+
+std::string naxpPatternOf(SEXP naxp)
+{
+    if (TYPEOF(naxp) != STRSXP || Rf_xlength(naxp) != 1 || !Rf_inherits(naxp, "naxp"))
+    {
+        cpp11::stop("A naxp domain must be a naxp object.");
+    }
+    return static_cast<std::string>(cpp11::r_string(STRING_ELT(naxp, 0)));
+}
+
+// A naxp as a domain. Its codes must fit a 32-bit integer, which every standard naxp's do.
+veil::CategoryDomain naxpDomain(SEXP naxp)
+{
+    veil::CategoryDomain domain;
+    domain.naxpPattern = naxpPatternOf(naxp);
+    const double largest = Rf_asReal(naxpFunction("naxp_max_encoded_value")(naxp));
+    if (!(largest >= 1.0) || largest > static_cast<double>(INT_MAX))
+    {
+        cpp11::stop("The naxp %s has codes up to %.0f; logmu can use a naxp only where every code "
+                    "fits in 2^31 - 1.", domain.naxpPattern.c_str(), largest);
+    }
+    domain.size = static_cast<int32_t>(largest);
+    return domain;
+}
+
+// A `categorical` domain: list(size, labels, sorted_codes), built and checked by R's `categorical()`.
+veil::CategoryDomain categoricalDomain(SEXP categorical)
+{
+    if (!Rf_inherits(categorical, "categorical"))
+    {
+        cpp11::stop("A categorical_encoded vector must carry its `categorical` domain.");
+    }
+    const cpp11::list fields = cpp11::as_cpp<cpp11::list>(categorical);
+    veil::CategoryDomain domain;
+    domain.size = cpp11::as_cpp<int>(fields["size"]);
+
+    SEXP labels = fields["labels"];
+    if (labels != R_NilValue)
+    {
+        for (R_xlen_t i = 0; i < Rf_xlength(labels); ++i)
+        {
+            domain.labels.push_back(static_cast<std::string>(cpp11::r_string(STRING_ELT(labels, i))));
+        }
+    }
+    SEXP sortedCodes = fields["sorted_codes"];
+    if (sortedCodes != R_NilValue)
+    {
+        const cpp11::integers codes = cpp11::as_cpp<cpp11::integers>(sortedCodes);
+        domain.sortedCodes.assign(codes.begin(), codes.end());
+    }
+    return domain;
+}
+
+// The domain of a domain object -- a `categorical` or a naxp -- added to the table.
+int addDomain(veil::DomainTable& domains, SEXP domain)
+{
+    if (Rf_inherits(domain, "naxp")) { return domains.add(naxpDomain(domain)); }
+    return domains.add(categoricalDomain(domain));
+}
+
+bool isEncodedCategory(SEXP value)
+{
+    return Rf_inherits(value, "categorical_encoded") || Rf_inherits(value, "naxp_encoded");
+}
+
+// The domain of an encoded vector, added to the table.
+int addDomainOf(veil::DomainTable& domains, SEXP encoded)
+{
+    if (Rf_inherits(encoded, "naxp_encoded"))
+    {
+        return addDomain(domains, Rf_getAttrib(encoded, Rf_install("naxp")));
+    }
+    return addDomain(domains, Rf_getAttrib(encoded, Rf_install("domain")));
+}
+
+// One code of an encoded vector, whichever integer form R holds it in.
+int64_t encodedCode(SEXP encoded, R_xlen_t i)
+{
+    if (TYPEOF(encoded) == INTSXP)
+    {
+        const int code = INTEGER(encoded)[i];
+        return code == NA_INTEGER ? -1 : code;
+    }
+    if (TYPEOF(encoded) == REALSXP)
+    {
+        const double code = REAL(encoded)[i];
+        if (!std::isfinite(code) || code != std::floor(code) || code < 0.0 || code > static_cast<double>(INT_MAX))
+        {
+            return -1;
+        }
+        return static_cast<int64_t>(code);
+    }
+    cpp11::stop("Encoded category codes must be integer or double.");
+}
+
+// Encodes naxp text by asking the naxp package, for a literal compared with a naxp value.
+void useNaxpEncoder(veil::DomainTable& domains)
+{
+    domains.setNaxpEncoder([](const std::string& pattern, const std::string& text) -> std::optional<int32_t>
+    {
+        const cpp11::sexp naxp = naxpFunction("naxp_parse")(pattern);
+        const cpp11::sexp codes = naxpFunction("naxp_encode")(text, naxp);
+        const double code = Rf_asReal(codes);
+        if (!(code >= 1.0) || code > static_cast<double>(INT_MAX)) { return std::nullopt; }
+        return static_cast<int32_t>(code);
+    });
+}
+
+veil::TypeFull categoryTypeOf(const veil::DomainTable& domains, int domain)
+{
+    return veil::TypeFull::createCategory(domain, domains.at(domain).size);
+}
+
 // A folded constant crosses as whatever R type it folded to.
 //
 // datey and durationy are both 32-bit integer clicks on the same annual grid, so an integer literal
@@ -151,13 +286,29 @@ veil::ColumnId resolveColumn(const cpp11::strings& columnNames, const std::strin
 //
 // A bare integer with no class is a count, and becomes a double: raw integer is not a veil type
 // (integer columns are rejected precisely because count-versus-category is ambiguous).
-veil::NodeId ingestLit(veil::Tree& tree, SEXP value)
+//
+// AN ENCODED CATEGORY IS A CODE OF ITS DOMAIN, written in by `encode()` in a constant sub-expression.
+// Code 0 is refused: an invalid value written into an expression could only be compared, and the way
+// to ask whether a value is invalid is `is.na()`.
+veil::NodeId ingestLit(veil::Tree& tree, veil::DomainTable& domains, SEXP value)
 {
     if (Rf_xlength(value) != 1)
     {
         cpp11::stop(
             "A veil literal must be a single value, not a vector of length %lld.",
             static_cast<long long>(Rf_xlength(value)));
+    }
+
+    if (isEncodedCategory(value))
+    {
+        const int domain = addDomainOf(domains, value);
+        const int64_t code = encodedCode(value, 0);
+        if (code <= 0)
+        {
+            cpp11::stop("An invalid category (code 0) cannot be written into a pronoun expression; "
+                        "use `is.na()` to find invalid values.");
+        }
+        return tree.buildLitInt(static_cast<int>(code), categoryTypeOf(domains, domain));
     }
 
     switch (TYPEOF(value))
@@ -181,7 +332,8 @@ veil::NodeId ingest(
     veil::Tree& tree,
     veil::ObjStore& objs,
     const cpp11::list& node,
-    const cpp11::strings& columnNames);
+    const cpp11::strings& columnNames,
+    veil::DomainTable& domains);
 
 int scalarClicks(SEXP value, const char* what)
 {
@@ -230,7 +382,8 @@ veil::ObjId readInclude(
     veil::Tree& tree,
     veil::ObjStore& objs,
     SEXP obj,
-    const cpp11::strings& columnNames)
+    const cpp11::strings& columnNames,
+    veil::DomainTable& domains)
 {
     veil::Include include;
 
@@ -246,7 +399,7 @@ veil::ObjId readInclude(
     {
         const cpp11::list indicator = cpp11::as_cpp<cpp11::list>(obj);
         const veil::NodeId gate =
-            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(indicator["ast"]), columnNames);
+            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(indicator["ast"]), columnNames, domains);
         include.terms.push_back(veil::GateTerm{gate});
         return objs.add(std::move(include));
     }
@@ -271,14 +424,14 @@ veil::ObjId readInclude(
             // Ingested into this same tree, exactly as a gate is: the offset is an expression, and
             // the passes that matter for it sweep every node rather than walking down from a root.
             const veil::NodeId offset =
-                ingest(tree, objs, cpp11::as_cpp<cpp11::list>(term["offset"]), columnNames);
+                ingest(tree, objs, cpp11::as_cpp<cpp11::list>(term["offset"]), columnNames, domains);
             include.terms.push_back(veil::OffsetTerm{offset,
                                                      scalarClicks(term["from"], "offset from"),
                                                      scalarClicks(term["to"], "offset to")});
         }
         else if (kind == "gate")
         {
-            const veil::NodeId gate = ingest(tree, objs, cpp11::as_cpp<cpp11::list>(term["ast"]), columnNames);
+            const veil::NodeId gate = ingest(tree, objs, cpp11::as_cpp<cpp11::list>(term["ast"]), columnNames, domains);
             include.terms.push_back(veil::GateTerm{gate});
         }
         else
@@ -293,12 +446,116 @@ veil::ObjId readInclude(
 // Lowers a spliced concept object to the parameters the core needs, per the object-leaf rules:
 // a const mortality becomes a scalar; a table becomes `vector_log_mu(table, birth)`; a mortality
 // expression splices its own tree; an include crosses as bounds plus gates.
+// Reads a `category_map` out of R into the core's own representation. A map is an R function whose
+// data are attributes: its source domain, its value type, its values, and for a naxp source its sorted
+// keys and the `undefined` value; a categorical source stores a value for every code 0..size.
+//
+// TWO VALUE TYPES DO NOT CROSS. An integer has no engine type yet, so an integer-valued map is used
+// in plain R only. A struct crosses one field at a time: R's capture projects `coords(x)$easting` onto
+// the field before it gets here.
+veil::ObjId readMap(veil::ObjStore& objs, veil::DomainTable& domains, SEXP map)
+{
+    const std::string valueType = cpp11::as_cpp<std::string>(Rf_getAttrib(map, Rf_install("value_type")));
+    if (valueType == "integer")
+    {
+        cpp11::stop("An integer-valued map cannot yet be used in a pronoun expression.");
+    }
+    if (valueType == "struct")
+    {
+        cpp11::stop("A map whose values are a struct must be used through one field, as in "
+                    "`coords(.i$postcode)$easting`.");
+    }
+
+    SEXP source = Rf_getAttrib(map, Rf_install("source"));
+    SEXP values = Rf_getAttrib(map, Rf_install("values"));
+    const bool naxpSource = Rf_inherits(source, "naxp");
+
+    // The value type first, because a CategoryMap's TypeFull is fixed when the map is made.
+    const veil::TypeFull type = [&]()
+    {
+        if (valueType == "double") { return veil::TypeFull::createDouble(); }
+        if (valueType == "logical") { return veil::TypeFull::createBool(); }
+        if (valueType == "categorical" || valueType == "naxp")
+        {
+            return categoryTypeOf(domains, addDomainOf(domains, values));
+        }
+        cpp11::stop("A map's value type '%s' is not one logmu can use.", valueType.c_str());
+    }();
+
+    // One value, in the form the interpreter's registers hold the value type.
+    const auto valueAt = [&](SEXP vector, R_xlen_t i) -> veil::ScalarValue
+    {
+        if (type.type == veil::Type::Double) { return veil::ScalarValue(REAL(vector)[i]); }
+        if (type.type == veil::Type::Bool)
+        {
+            const int value = LOGICAL(vector)[i];
+            if (value == NA_LOGICAL) { cpp11::stop("A logical map value is missing."); }
+            return veil::ScalarValue(value != 0);
+        }
+        const int64_t code = encodedCode(vector, i);
+        if (code < 0 || code > type.max) { cpp11::stop("A map value is not a code of its domain."); }
+        return veil::ScalarValue(code);
+    };
+
+    veil::CategoryMap result{
+        .keyDomain = addDomain(domains, source),
+        .valueType = type,
+        .dense = !naxpSource,
+        .keys = {},
+        .values = {},
+        .undefined = veil::zeroValueOf(type),
+    };
+
+    const R_xlen_t count = Rf_xlength(values);
+    result.values.reserve(static_cast<size_t>(count));
+    for (R_xlen_t i = 0; i < count; ++i) { result.values.push_back(valueAt(values, i)); }
+
+    if (naxpSource)
+    {
+        SEXP keys = Rf_getAttrib(map, Rf_install("keys"));
+        if (Rf_xlength(keys) != count)
+        {
+            cpp11::stop("A map's keys and values differ in length.");
+        }
+        result.keys.reserve(static_cast<size_t>(count));
+        for (R_xlen_t i = 0; i < count; ++i)
+        {
+            result.keys.push_back(static_cast<int32_t>(encodedCode(keys, i)));
+        }
+        SEXP undefined = Rf_getAttrib(map, Rf_install("undefined"));
+        if (Rf_xlength(undefined) != 1) { cpp11::stop("A map's `undefined` must be a single value."); }
+        result.undefined = valueAt(undefined, 0);
+    }
+    else
+    {
+        // A dense map holds code 0's value at position 0, which is `undefined` by construction.
+        const int32_t size = domains.at(result.keyDomain).size;
+        if (count != static_cast<R_xlen_t>(size) + 1)
+        {
+            cpp11::stop("A map from a categorical must hold a value for code 0 and every category.");
+        }
+        result.undefined = result.values.front();
+    }
+
+    if (!result.isWellFormed())
+    {
+        cpp11::stop("A map's keys or values are malformed.");
+    }
+    return objs.add(std::move(result));
+}
+
 veil::NodeId ingestObj(
     veil::Tree& tree,
     veil::ObjStore& objs,
     SEXP obj,
-    const cpp11::strings& columnNames)
+    const cpp11::strings& columnNames,
+    veil::DomainTable& domains)
 {
+    if (Rf_inherits(obj, "category_map"))
+    {
+        return tree.buildObj(readMap(objs, domains, obj));
+    }
+
     if (Rf_inherits(obj, "mortality_const"))
     {
         return tree.buildLitDouble(cpp11::as_cpp<double>(obj));
@@ -315,7 +572,7 @@ veil::NodeId ingestObj(
     if (Rf_inherits(obj, "mortality_expr"))
     {
         const cpp11::list expr = cpp11::as_cpp<cpp11::list>(obj);
-        return ingest(tree, objs, cpp11::as_cpp<cpp11::list>(expr["ast"]), columnNames);
+        return ingest(tree, objs, cpp11::as_cpp<cpp11::list>(expr["ast"]), columnNames, domains);
     }
 
     // A VARIABLE SPLICES ITS OWN TREE, exactly as a mortality expression above does: both are a
@@ -334,12 +591,12 @@ veil::NodeId ingestObj(
     if (Rf_inherits(obj, "variable"))
     {
         const cpp11::list expr = cpp11::as_cpp<cpp11::list>(obj);
-        return ingest(tree, objs, cpp11::as_cpp<cpp11::list>(expr["ast"]), columnNames);
+        return ingest(tree, objs, cpp11::as_cpp<cpp11::list>(expr["ast"]), columnNames, domains);
     }
 
     if (Rf_inherits(obj, "include"))
     {
-        return tree.buildObj(readInclude(tree, objs, obj, columnNames));
+        return tree.buildObj(readInclude(tree, objs, obj, columnNames, domains));
     }
 
     cpp11::stop("A veil object leaf of this class cannot be lowered.");
@@ -382,7 +639,8 @@ veil::NodeId ingestIn(
     veil::Tree& tree,
     veil::ObjStore& objs,
     const cpp11::list& node,
-    const cpp11::strings& columnNames)
+    const cpp11::strings& columnNames,
+    veil::DomainTable& domains)
 {
     const cpp11::list args = cpp11::as_cpp<cpp11::list>(node["args"]);
     if (args.size() != 2)
@@ -390,7 +648,7 @@ veil::NodeId ingestIn(
         cpp11::stop("`%%in%%` takes two arguments, but %d were given.", static_cast<int>(args.size()));
     }
 
-    const veil::NodeId lhs = ingest(tree, objs, cpp11::as_cpp<cpp11::list>(args[0]), columnNames);
+    const veil::NodeId lhs = ingest(tree, objs, cpp11::as_cpp<cpp11::list>(args[0]), columnNames, domains);
 
     const cpp11::list rhs = cpp11::as_cpp<cpp11::list>(args[1]);
     if (cpp11::as_cpp<std::string>(rhs["kind"]) != "lit")
@@ -420,12 +678,13 @@ veil::NodeId ingest(
     veil::Tree& tree,
     veil::ObjStore& objs,
     const cpp11::list& node,
-    const cpp11::strings& columnNames)
+    const cpp11::strings& columnNames,
+    veil::DomainTable& domains)
 {
     const std::string kind = cpp11::as_cpp<std::string>(node["kind"]);
 
     if (kind == "time") { return tree.buildTime(); }
-    if (kind == "lit") { return ingestLit(tree, node["value"]); }
+    if (kind == "lit") { return ingestLit(tree, domains, node["value"]); }
 
     if (kind == "field")
     {
@@ -438,7 +697,7 @@ veil::NodeId ingest(
         // `%in%` is desugared, so it is intercepted before its arguments are ingested.
         if (cpp11::as_cpp<std::string>(node["fn"]) == "%in%")
         {
-            return ingestIn(tree, objs, node, columnNames);
+            return ingestIn(tree, objs, node, columnNames, domains);
         }
 
         const cpp11::list args = cpp11::as_cpp<cpp11::list>(node["args"]);
@@ -446,7 +705,7 @@ veil::NodeId ingest(
         childIds.reserve(static_cast<size_t>(args.size()));
         for (R_xlen_t i = 0; i < args.size(); ++i)
         {
-            childIds.push_back(ingest(tree, objs, cpp11::as_cpp<cpp11::list>(args[i]), columnNames));
+            childIds.push_back(ingest(tree, objs, cpp11::as_cpp<cpp11::list>(args[i]), columnNames, domains));
         }
 
         const std::string fn = cpp11::as_cpp<std::string>(node["fn"]);
@@ -474,70 +733,59 @@ veil::NodeId ingest(
 
     if (kind == "obj")
     {
-        return ingestObj(tree, objs, node["value"], columnNames);
+        return ingestObj(tree, objs, node["value"], columnNames, domains);
     }
 
     cpp11::stop("Unknown it_node kind '%s'.", kind.c_str());
 }
 
-// The crossing's strings, and what each factor column's own level codes become.
+// The crossing's category domains, and which one each encoded column is in.
 //
-// R INTERNS, VEIL MERGES. Turning a million strings into codes is what `factor()` already does, in C,
-// so the binding never touches a row's text; what it does is put the level tables of every text
-// column onto ONE numbering, which is a few strings per column and costs nothing. That is the whole
-// division of labour, and it is why a literal means the same thing in every column and every dataset
-// of a batch without anything having to be reconciled later.
-struct TextEncoding final
+// ONE TABLE PER CROSSING. A batch may span several datasets, and a domain reached from two of them --
+// or from a column and from a map or literal ingested later -- has one id because the table merges by
+// content. Columns are added first, while the data is read; literals and maps are added as their
+// expressions are ingested, which is always before any pass reads the table.
+struct CrossingDomains final
 {
-    veil::StringMapping mapping;
+    veil::DomainTable domains;
 
-    // One entry per column, empty unless that column is a factor -- when it maps the factor's own
-    // level numbering onto the shared one, indexed from zero as R's codes are indexed from one.
-    std::vector<std::vector<int32_t>> levelIndices;
-
-    int levels() const { return static_cast<int>(this->mapping.size()); }
-
-    const std::vector<int32_t>& indicesFor(size_t column) const { return this->levelIndices[column]; }
+    // One entry per column: its domain's id, or none for a column that is not encoded.
+    std::vector<int> domainOfColumn;
 };
 
-TextEncoding buildTextEncoding(cpp11::list columns, const cpp11::strings& columnNames)
+CrossingDomains buildDomains(cpp11::list columns)
 {
-    TextEncoding encoding;
-    encoding.levelIndices.resize(static_cast<size_t>(columns.size()));
+    CrossingDomains crossing;
+    useNaxpEncoder(crossing.domains);
+    crossing.domainOfColumn.assign(static_cast<size_t>(columns.size()), veil::noDomain);
 
     for (R_xlen_t i = 0; i < columns.size(); ++i)
     {
         SEXP column = VECTOR_ELT(SEXP(columns), i);
-        if (TYPEOF(column) != INTSXP || !Rf_inherits(column, "factor")) { continue; }
-
-        SEXP levels = Rf_getAttrib(column, R_LevelsSymbol);
-        if (TYPEOF(levels) != STRSXP)
+        if (isEncodedCategory(column))
         {
-            cpp11::stop("Column `%s` is a factor with no levels attribute.",
-                        static_cast<std::string>(columnNames[i]).c_str());
-        }
-
-        std::vector<int32_t>& indices = encoding.levelIndices[static_cast<size_t>(i)];
-        indices.reserve(static_cast<size_t>(Rf_xlength(levels)));
-        for (R_xlen_t level = 0; level < Rf_xlength(levels); ++level)
-        {
-            indices.push_back(
-                encoding.mapping.addString(static_cast<std::string>(cpp11::r_string(STRING_ELT(levels, level)))));
+            crossing.domainOfColumn[static_cast<size_t>(i)] = addDomainOf(crossing.domains, column);
         }
     }
 
-    return encoding;
+    return crossing;
 }
 
 // The veil type of an R column, mirroring the readability rules and ingestLit's dispatch. The classed
-// integer cases are checked before the bare-integer rejection, since a factor and a datey are both
-// INTSXP with a class.
+// cases are checked before the bare ones, since an encoded category, a factor and a datey are all
+// classed integers.
 //
-// A FACTOR'S TYPE CARRIES THE CROSSING'S LEVEL COUNT, NOT ITS OWN. Its codes have been remapped onto
-// the shared numbering, so its own count would understate the range and the scan would read a valid
-// code as a missing one.
-veil::TypeFull rColumnType(SEXP column, const std::string& name, int categoryLevels)
+// TEXT THAT WAS NEVER ENCODED IS TYPED AS TEXT AND LEFT UNREAD (ruled 2026-11-18). A character or factor
+// column is not refused here, because a dataset may carry text it never uses -- an identifier, a name
+// -- and validation is lazy. An expression that refers to one is refused by passEncodeText, which says
+// to encode it.
+veil::TypeFull rColumnType(SEXP column, const std::string& name, const CrossingDomains& crossing, size_t index)
 {
+    if (isEncodedCategory(column))
+    {
+        return categoryTypeOf(crossing.domains, crossing.domainOfColumn[index]);
+    }
+
     switch (TYPEOF(column))
     {
         case LGLSXP: return veil::TypeFull::createBool();
@@ -547,7 +795,7 @@ veil::TypeFull rColumnType(SEXP column, const std::string& name, int categoryLev
         {
             if (Rf_inherits(column, "durationy")) { return veil::TypeFull::createDurationy(); }
             if (Rf_inherits(column, "datey")) { return veil::TypeFull::createDatey(); }
-            if (Rf_inherits(column, "factor")) { return veil::TypeFull::createCategory(categoryLevels); }
+            if (Rf_inherits(column, "factor")) { return veil::TypeFull::createText(); }
             cpp11::stop("Column `%s` is a bare integer; integer columns are not readable "
                         "(count versus category is ambiguous).", name.c_str());
         }
@@ -557,7 +805,7 @@ veil::TypeFull rColumnType(SEXP column, const std::string& name, int categoryLev
 }
 
 // The types the reader and scan can handle so far. Text is absent because it is not a column type:
-// a column of strings is a factor, and arrives as a category.
+// a column of strings is either encoded, and arrives as a category, or left unread.
 bool isScannable(veil::Type type)
 {
     return type == veil::Type::Double || type == veil::Type::Datey
@@ -582,8 +830,7 @@ veil::ColumnId readColumn(
     veil::ColumnSet& set,
     const std::string& name,
     SEXP column,
-    veil::TypeFull type,
-    const std::vector<int32_t>& levelIndices)
+    veil::TypeFull type)
 {
     const size_t count = static_cast<size_t>(Rf_xlength(column));
     switch (type.type)
@@ -614,39 +861,25 @@ veil::ColumnId readColumn(
         }
         case veil::Type::Category:
         {
-            // R numbers a factor's levels from one; the core numbers the crossing's strings from
-            // zero. This copy puts every column's codes on that one shared numbering, so a code means
-            // the same thing whichever column it came from and whichever front end supplied it.
-            //
-            // A MISSING LEVEL IS REFUSED, exactly as a missing logical is a few lines above. A
-            // category is stored as an `int`, and an `int` has no platform-independent NA
-            // representation to carry absence in -- R's NA_INTEGER is INT_MIN, which no other
-            // platform repeats, and a sentinel invented here would be no more portable for being
-            // ours. Only `double`, `datey` and `durationy` have a missing state, and they have it
-            // because their own representations provide one.
-            //
-            // An anything-but-a-level code is caught by the same test, so the remap cannot read
-            // outside `levelIndices` and every code handed on is a genuine index into the mapping.
+            // The codes are the domain's own, so they are copied rather than remapped -- out of R's
+            // integer, or out of a double where a naxp holds its codes that way. Every code must lie
+            // in 0..max, 0 being the domain's invalid value; anything else, R's NA among it, is a
+            // vector that did not come from its domain, and is refused.
             auto values = std::make_unique<int32_t[]>(count);
-            const int* raw = INTEGER(column);
             for (size_t i = 0; i < count; ++i)
             {
-                const int level = raw[i];
-                if (level < 1 || static_cast<size_t>(level) > levelIndices.size())
+                const int64_t code = encodedCode(column, static_cast<R_xlen_t>(i));
+                if (code < 0 || code > type.max)
                 {
-                    cpp11::stop(
-                        "Column `%s` has a missing value; a factor column must not contain NA. Give "
-                        "the unknown values a level of their own, with `addNA()` or an explicit "
-                        "level such as \"unknown\".",
-                        name.c_str());
+                    cpp11::stop("Column `%s` holds a value that is not a code of its domain.", name.c_str());
                 }
-                values[i] = levelIndices[static_cast<size_t>(level) - 1];
+                values[i] = static_cast<int32_t>(code);
             }
-            return set.addCodes(name, std::move(values), count, type.max);
+            return set.addCodes(name, std::move(values), count, type);
         }
         default:
-            cpp11::stop("Column `%s`: veil cannot read a column of this type. A column of strings "
-                        "must be a factor.", name.c_str());
+            cpp11::stop("Column `%s`: veil cannot read a column of this type. A column of text "
+                        "must be encoded with `encode()`.", name.c_str());
     }
 }
 
@@ -656,17 +889,17 @@ veil::ColumnId readColumn(
 // views inside it point at memory it owns, so it must outlive every use.
 //
 // Defined after readColumn, which it calls: this file has no forward declarations for its helpers.
-// Returns the crossing's TextEncoding, which it has to build first in any case: a factor's veil type
-// depends on the shared numbering, so the merge happens before the first column is typed. The caller
-// keeps it because the mapping outlives this call -- passEncodeText resolves literals against it.
-TextEncoding prepareColumns(
+// Returns the crossing's domains, which it has to build first in any case: an encoded column's veil
+// type carries its domain's id. The caller keeps them because the table outlives this call -- ingest
+// adds the domains of literals and maps to it, and passEncodeText resolves literals against it.
+CrossingDomains prepareColumns(
     cpp11::list columns,
     const cpp11::strings& columnNames,
     veil::ColumnSet& set,
     std::vector<veil::TypeFull>& columnTypes,
     std::vector<std::optional<veil::TypeWithConstraints>>& constraints)
 {
-    TextEncoding encoding = buildTextEncoding(columns, columnNames);
+    CrossingDomains crossing = buildDomains(columns);
 
     columnTypes.reserve(static_cast<size_t>(columns.size()));
     constraints.reserve(static_cast<size_t>(columns.size()));
@@ -675,12 +908,11 @@ TextEncoding prepareColumns(
     {
         const std::string name = static_cast<std::string>(columnNames[i]);
         SEXP column = VECTOR_ELT(SEXP(columns), i);
-        const veil::TypeFull type = rColumnType(column, name, encoding.levels());
+        const veil::TypeFull type = rColumnType(column, name, crossing, static_cast<size_t>(i));
         columnTypes.push_back(type);
         if (isScannable(type.type))
         {
-            const veil::ColumnId id =
-                readColumn(set, name, column, type, encoding.indicesFor(static_cast<size_t>(i)));
+            const veil::ColumnId id = readColumn(set, name, column, type);
             constraints.push_back(veil::scanColumn(set.at(id)));
         }
         else
@@ -689,7 +921,7 @@ TextEncoding prepareColumns(
         }
     }
 
-    return encoding;
+    return crossing;
 }
 
 } // namespace
@@ -762,19 +994,17 @@ cpp11::list dumpObj(const veil::Obj& obj)
 
 // A literal's value rendered for inspection from R. Folding passes decide values, not just shapes, so
 // a dump that showed only kinds and types could not tell a fold to `true` from a fold to `false`.
-// A CATEGORY LITERAL RENDERS AS ITS STRING, NOT AS ITS INDEX, which is what the crossing's
-// StringMapping is kept around to do. `.i$sex == "male"` becomes an integer comparison before
-// anything reads this, so without the mapping the only account of it anyone could get back would be
-// against a `0` whose meaning lives in a table they cannot see.
-//
-// This is the only direction the core reads the mapping in, and it reads it only while explaining
-// itself. Nothing on a calculating path renders a string.
-std::string formatLiteral(const veil::LitPayload& lit, const veil::StringMapping& mapping)
+// A CATEGORY LITERAL RENDERS AS ITS LABEL, NOT AS ITS CODE, which the crossing's DomainTable is there
+// to supply. Nothing on a calculating path renders a label.
+std::string formatLiteral(const veil::LitPayload& lit, const veil::DomainTable& domains)
 {
     if (const auto* b = std::get_if<bool>(&lit.value)) { return *b ? "TRUE" : "FALSE"; }
     if (const auto* i = std::get_if<int>(&lit.value))
     {
-        if (lit.type.type == veil::Type::Category) { return mapping.stringAtIndex(*i); }
+        if (lit.type.type == veil::Type::Category && lit.type.domain != veil::noDomain)
+        {
+            return domains.textOf(lit.type.domain, *i);
+        }
         return std::to_string(*i);
     }
     if (const auto* s = std::get_if<std::string>(&lit.value)) { return *s; }
@@ -792,7 +1022,7 @@ std::string formatLiteral(const veil::LitPayload& lit, const veil::StringMapping
 cpp11::list dumpTree(
     const veil::Tree& tree,
     const std::vector<char>& timeVarying,
-    const veil::StringMapping& mapping,
+    const veil::DomainTable& domains,
     const std::vector<veil::Interval>* intervals = nullptr)
 {
     cpp11::writable::strings kinds;
@@ -820,7 +1050,7 @@ cpp11::list dumpTree(
         // A mortality table obj carries no value type, and reports an empty string.
         types.push_back(n.type.has_value() ? typeName(*n.type) : "");
         vectors.push_back(static_cast<cpp11::r_bool>(id < timeVarying.size() && timeVarying[id] != 0));
-        values.push_back(veil::isLit(n) ? formatLiteral(std::get<veil::LitPayload>(n.payload), mapping) : "");
+        values.push_back(veil::isLit(n) ? formatLiteral(std::get<veil::LitPayload>(n.payload), domains) : "");
 
         if (veil::isCall(n))
         {
@@ -859,7 +1089,8 @@ cpp11::list cpp_veil_ingest_ast(cpp11::list node, cpp11::strings column_names)
 {
     veil::Tree tree;
     veil::ObjStore objs;
-    const veil::NodeId root = ingest(tree, objs, node, column_names);
+    veil::DomainTable domains;
+    const veil::NodeId root = ingest(tree, objs, node, column_names, domains);
     tree.setRoot(root);
 
     cpp11::writable::strings monikers;
@@ -907,27 +1138,27 @@ cpp11::list cpp_veil_ingest_ast(cpp11::list node, cpp11::strings column_names)
 cpp11::list cpp_veil_prepare(cpp11::list node, cpp11::list columns)
 {
     const cpp11::strings columnNames = columnNamesOf(columns);
-    const TextEncoding encoding = buildTextEncoding(columns, columnNames);
+    CrossingDomains encoding = buildDomains(columns);
 
     std::vector<veil::TypeFull> columnTypes;
     columnTypes.reserve(static_cast<size_t>(columns.size()));
     for (R_xlen_t i = 0; i < columns.size(); ++i)
     {
         const std::string name = static_cast<std::string>(columnNames[i]);
-        columnTypes.push_back(rColumnType(VECTOR_ELT(SEXP(columns), i), name, encoding.levels()));
+        columnTypes.push_back(rColumnType(VECTOR_ELT(SEXP(columns), i), name, encoding, static_cast<size_t>(i)));
     }
 
     veil::Tree tree;
     veil::ObjStore objs;
-    const veil::NodeId root = ingest(tree, objs, node, columnNames);
+    const veil::NodeId root = ingest(tree, objs, node, columnNames, encoding.domains);
     tree.setRoot(root);
-    veil::passAnnotateTypes(tree, columnTypes, objs);
-    veil::passEncodeText(tree, encoding.mapping);
+    veil::passAnnotateTypes(tree, columnTypes, objs, &encoding.domains);
+    veil::passEncodeText(tree, encoding.domains);
     veil::passInsertCoercions(tree);
     const std::vector<char> timeVarying = veil::passTagTimeVarying(tree);
     veil::passCheckTimeInvariance(tree, timeVarying);
 
-    return dumpTree(tree, timeVarying, encoding.mapping);
+    return dumpTree(tree, timeVarying, encoding.domains);
 }
 
 // Reads a named list of columns into a ColumnSet and reports the constraints the scan reads off each
@@ -937,15 +1168,14 @@ cpp11::list cpp_veil_prepare(cpp11::list node, cpp11::list columns)
 cpp11::list cpp_veil_scan(cpp11::list columns)
 {
     const cpp11::strings columnNames = columnNamesOf(columns);
-    const TextEncoding encoding = buildTextEncoding(columns, columnNames);
+    const CrossingDomains encoding = buildDomains(columns);
 
     veil::ColumnSet set;
     for (R_xlen_t i = 0; i < columns.size(); ++i)
     {
         const std::string name = static_cast<std::string>(columnNames[i]);
         SEXP column = VECTOR_ELT(SEXP(columns), i);
-        readColumn(set, name, column, rColumnType(column, name, encoding.levels()),
-                   encoding.indicesFor(static_cast<size_t>(i)));
+        readColumn(set, name, column, rColumnType(column, name, encoding, static_cast<size_t>(i)));
     }
 
     cpp11::writable::strings names;
@@ -1016,19 +1246,19 @@ PipelineResult runTreePipeline(
     veil::ObjStore& objs,
     const std::vector<veil::TypeFull>& columnTypes,
     const std::vector<std::optional<veil::TypeWithConstraints>>& constraints,
-    const veil::StringMapping& mapping,
+    const veil::DomainTable& domains,
     // What `.t` can be, in clicks. Defaulted to the representable calendar for the diagnostic entry
     // points, which are handed an expression and columns and no exposure to bound it with.
     veil::Interval timeInterval = veil::Interval::bounds(
         static_cast<double>(ValidDateStartClicks),
         static_cast<double>(ValidDateEndClicks)))
 {
-    veil::passAnnotateTypes(tree, columnTypes, objs);
+    veil::passAnnotateTypes(tree, columnTypes, objs, &domains);
 
     // Straight after annotation, which is what makes the operand types available, and before anything
     // that reasons about values: from here on no node is text, so the folding and interval passes
     // below never have to know that a category was ever written as a string.
-    veil::passEncodeText(tree, mapping);
+    veil::passEncodeText(tree, domains);
 
     veil::passInsertCoercions(tree);
 
@@ -1224,15 +1454,15 @@ cpp11::list cpp_veil_fold(cpp11::list node, cpp11::list columns)
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::Tree tree;
     veil::ObjStore objs;
-    tree.setRoot(ingest(tree, objs, node, columnNames));
+    tree.setRoot(ingest(tree, objs, node, columnNames, encoding.domains));
     const PipelineResult result =
-        runTreePipeline(tree, objs, columnTypes, constraints, encoding.mapping);
+        runTreePipeline(tree, objs, columnTypes, constraints, encoding.domains);
 
-    return dumpTree(tree, result.timeVarying, encoding.mapping);
+    return dumpTree(tree, result.timeVarying, encoding.domains);
 }
 
 // The exposure, if the data carries one. This asks rather than insists: an entry point that does not
@@ -1375,22 +1605,22 @@ cpp11::list cpp_veil_eval_multi(cpp11::list nodes, cpp11::list columns)
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::Tree tree;
     veil::ObjStore objs;
     for (R_xlen_t i = 0; i < nodes.size(); ++i)
     {
-        tree.addRoot(ingest(tree, objs, cpp11::as_cpp<cpp11::list>(nodes[i]), columnNames));
+        tree.addRoot(ingest(tree, objs, cpp11::as_cpp<cpp11::list>(nodes[i]), columnNames, encoding.domains));
     }
     if (tree.roots().empty()) { cpp11::stop("veil needs at least one expression to evaluate."); }
 
     const PipelineResult result =
-        runTreePipeline(tree, objs, columnTypes, constraints, encoding.mapping);
+        runTreePipeline(tree, objs, columnTypes, constraints, encoding.domains);
     veil::Block block =
         veil::passLowerToBlock(
             tree, objs, result.timeVarying,
-            findExposure(columnNames, columnTypes));
+            findExposure(columnNames, columnTypes), std::nullopt, &encoding.domains);
     const BlockPipelineResult layout = runBlockPipeline(block);
 
     const R_xlen_t records = columns.size() == 0 ? 0 : Rf_xlength(VECTOR_ELT(SEXP(columns), 0));
@@ -1471,13 +1701,13 @@ cpp11::list cpp_veil_eval(cpp11::list node, cpp11::list columns)
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::Tree tree;
     veil::ObjStore objs;
-    tree.setRoot(ingest(tree, objs, node, columnNames));
+    tree.setRoot(ingest(tree, objs, node, columnNames, encoding.domains));
     const PipelineResult result =
-        runTreePipeline(tree, objs, columnTypes, constraints, encoding.mapping);
+        runTreePipeline(tree, objs, columnTypes, constraints, encoding.domains);
 
     // The exposure is handed over when the data has one, even though this entry point wants a single
     // value per individual. An expression that samples time is then refused for having no such
@@ -1485,7 +1715,7 @@ cpp11::list cpp_veil_eval(cpp11::list node, cpp11::list columns)
     veil::Block block =
         veil::passLowerToBlock(
             tree, objs, result.timeVarying,
-            findExposure(columnNames, columnTypes));
+            findExposure(columnNames, columnTypes), std::nullopt, &encoding.domains);
     if (block.outputs().size() != 1)
     {
         cpp11::stop("A veil expression lowers to exactly one output.");
@@ -1551,7 +1781,7 @@ cpp11::writable::doubles runFinalised(
     const cpp11::strings& columnNames,
     const std::vector<veil::TypeFull>& columnTypes,
     const std::vector<std::optional<veil::TypeWithConstraints>>& constraints,
-    const veil::StringMapping& mapping,
+    veil::DomainTable& domains,
     const std::vector<const veil::ColumnView*>& views,
     R_xlen_t records,
     veil::Op finaliseOp,
@@ -1563,7 +1793,7 @@ cpp11::writable::doubles runFinalised(
 {
     veil::Tree tree;
     veil::ObjStore objs;
-    const veil::NodeId integrand = ingest(tree, objs, node, columnNames);
+    const veil::NodeId integrand = ingest(tree, objs, node, columnNames, domains);
     tree.setRoot(tree.buildCall(finaliseOp, {integrand}));
 
     // The include is read BEFORE the pipeline runs, because its gates are ingested into this same
@@ -1578,12 +1808,12 @@ cpp11::writable::doubles runFinalised(
         {
             cpp11::stop("`include` must be an `include` object.");
         }
-        includeObj = readInclude(tree, objs, include, columnNames);
+        includeObj = readInclude(tree, objs, include, columnNames, domains);
     }
 
-    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, mapping);
+    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, domains);
     veil::Block block =
-        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj);
+        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj, &domains);
 
     const BlockPipelineResult blockLayout = runBlockPipeline(block);
     if (layout != nullptr) { *layout = blockLayout; }
@@ -1645,7 +1875,7 @@ cpp11::list cpp_veil_integrate(
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::ExposureColumns exposure;
     exposure.start = exposureColumn(columnNames, columnTypes, "E2R_start", veil::Type::Datey);
@@ -1661,11 +1891,11 @@ cpp11::list cpp_veil_integrate(
     BlockPipelineResult layout;
     const cpp11::writable::doubles integral =
         runFinalised(
-            node, columnNames, columnTypes, constraints, encoding.mapping, views, records,
+            node, columnNames, columnTypes, constraints, encoding.domains, views, records,
             veil::Op::Integrate, exposure, include, &slotCounts, &monikers, &layout);
     const cpp11::writable::doubles atDeath =
         runFinalised(
-            node, columnNames, columnTypes, constraints, encoding.mapping, views, records,
+            node, columnNames, columnTypes, constraints, encoding.domains, views, records,
             veil::Op::DiedValue, exposure, include, nullptr, nullptr);
 
     // The layout reported is the integral's, since that is the block with the time vector in it.
@@ -1784,16 +2014,16 @@ AevBuild buildAev(
     const cpp11::strings& columnNames,
     const std::vector<veil::TypeFull>& columnTypes,
     const std::vector<std::optional<veil::TypeWithConstraints>>& constraints,
-    const veil::StringMapping& mapping,
+    veil::DomainTable& domains,
     const veil::ExposureColumns& exposure)
 {
     veil::Tree tree;
     veil::ObjStore objs;
 
-    const veil::NodeId logMu = ingest(tree, objs, mortality, columnNames);
+    const veil::NodeId logMu = ingest(tree, objs, mortality, columnNames, domains);
     const veil::NodeId weightNode = weight == R_NilValue
         ? tree.buildLitDouble(1.0)
-        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(weight), columnNames);
+        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(weight), columnNames, domains);
 
     // The two spellings of the second weighting factor are one quantity, so only one may be given.
     // Which one was written travels all the way to the recipe rather than being converted here; see
@@ -1809,7 +2039,7 @@ AevBuild buildAev(
         : veil::RelevanceForm::Distance;
     const veil::NodeId relevanceNode = secondFactor == R_NilValue
         ? veil::invalidNodeId
-        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(secondFactor), columnNames);
+        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(secondFactor), columnNames, domains);
 
     const veil::AevRoots roots = veil::buildAevRecipe(tree, logMu, weightNode, relevanceNode, form);
     tree.addRoot(roots.a);
@@ -1821,10 +2051,10 @@ AevBuild buildAev(
     if (include != R_NilValue)
     {
         if (!Rf_inherits(include, "include")) { cpp11::stop("`include` must be an `include` object."); }
-        includeObj = readInclude(tree, objs, include, columnNames);
+        includeObj = readInclude(tree, objs, include, columnNames, domains);
     }
 
-    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, mapping,
+    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, domains,
                                                   exposureTimeInterval(exposure, constraints));
 
     // Said in the user's own words, since they wrote one spelling and not the other. Only a
@@ -1847,7 +2077,7 @@ AevBuild buildAev(
     }
 
     veil::Block block =
-        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj);
+        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj, &domains);
     const BlockPipelineResult layout = runBlockPipeline(block);
 
     if (block.outputs().size() != 3) { cpp11::stop("An AEV lowers to exactly three outputs."); }
@@ -1915,7 +2145,7 @@ FitBuild buildFit(
     const cpp11::strings& columnNames,
     const std::vector<veil::TypeFull>& columnTypes,
     const std::vector<std::optional<veil::TypeWithConstraints>>& constraints,
-    const veil::StringMapping& mapping,
+    veil::DomainTable& domains,
     const veil::ExposureColumns& exposure,
 
     // VERIFIED, not merely asserted -- `cpp_veil_fit_run` walks the data first. See
@@ -1928,7 +2158,7 @@ FitBuild buildFit(
     // The BASE mortality. The recipe adds `sum_j beta_j X_j` to it, so this must NOT already carry
     // beta -- that was the earlier interface and it let the model being differentiated drift away
     // from the model being evaluated.
-    const veil::NodeId logMu = ingest(tree, objs, mortality, columnNames);
+    const veil::NodeId logMu = ingest(tree, objs, mortality, columnNames, domains);
 
     // Ingested in the order given, and that order is the model's: it fixes which coefficient is
     // which, so the caller's term list and the returned score are the same sequence throughout.
@@ -1937,12 +2167,12 @@ FitBuild buildFit(
     for (R_xlen_t i = 0; i < terms.size(); ++i)
     {
         termNodes.push_back(
-            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(VECTOR_ELT(SEXP(terms), i)), columnNames));
+            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(VECTOR_ELT(SEXP(terms), i)), columnNames, domains));
     }
 
     const veil::NodeId weightNode = weight == R_NilValue
         ? tree.buildLitDouble(1.0)
-        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(weight), columnNames);
+        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(weight), columnNames, domains);
 
     if (valRelevance != R_NilValue && valDistance != R_NilValue)
     {
@@ -1955,7 +2185,7 @@ FitBuild buildFit(
         : veil::RelevanceForm::Distance;
     const veil::NodeId relevanceNode = secondFactor == R_NilValue
         ? veil::invalidNodeId
-        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(secondFactor), columnNames);
+        : ingest(tree, objs, cpp11::as_cpp<cpp11::list>(secondFactor), columnNames, domains);
 
     // THE COEFFICIENTS ARE PARAMETER LEAVES, NOT LITERALS, and the difference is the whole reason
     // this block can be compiled once and run many times. A literal would be folded into whatever
@@ -1981,10 +2211,10 @@ FitBuild buildFit(
     if (include != R_NilValue)
     {
         if (!Rf_inherits(include, "include")) { cpp11::stop("`include` must be an `include` object."); }
-        includeObj = readInclude(tree, objs, include, columnNames);
+        includeObj = readInclude(tree, objs, include, columnNames, domains);
     }
 
-    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, mapping,
+    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, domains,
                                                   exposureTimeInterval(exposure, constraints));
 
     switch (veil::passCheckRelevanceRange(tree, result.intervals, relevanceNode, form))
@@ -2004,7 +2234,7 @@ FitBuild buildFit(
     }
 
     veil::Block block =
-        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj);
+        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj, &domains);
     const BlockPipelineResult layout = runBlockPipeline(block);
 
     const size_t count = termNodes.size();
@@ -2037,7 +2267,7 @@ size_t runDisjointCheck(
     const cpp11::strings& columnNames,
     const std::vector<veil::TypeFull>& columnTypes,
     const std::vector<std::optional<veil::TypeWithConstraints>>& constraints,
-    const veil::StringMapping& mapping,
+    veil::DomainTable& domains,
     const veil::ExposureColumns& exposure,
     const std::vector<const veil::ColumnView*>& views,
     size_t records,
@@ -2056,7 +2286,7 @@ size_t runDisjointCheck(
     for (R_xlen_t i = 0; i < terms.size(); ++i)
     {
         termNodes.push_back(
-            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(VECTOR_ELT(SEXP(terms), i)), columnNames));
+            ingest(tree, objs, cpp11::as_cpp<cpp11::list>(VECTOR_ELT(SEXP(terms), i)), columnNames, domains));
     }
 
     for (const veil::NodeId root : veil::buildDisjointCheckRecipe(tree, termNodes))
@@ -2068,13 +2298,13 @@ size_t runDisjointCheck(
     if (include != R_NilValue)
     {
         if (!Rf_inherits(include, "include")) { cpp11::stop("`include` must be an `include` object."); }
-        includeObj = readInclude(tree, objs, include, columnNames);
+        includeObj = readInclude(tree, objs, include, columnNames, domains);
     }
 
-    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, mapping,
+    const PipelineResult result = runTreePipeline(tree, objs, columnTypes, constraints, domains,
                                                   exposureTimeInterval(exposure, constraints));
     veil::Block block =
-        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj);
+        veil::passLowerToBlock(tree, objs, result.timeVarying, exposure, includeObj, &domains);
     runBlockPipeline(block);
 
     const veil::CalculationResult calculation =
@@ -2101,7 +2331,7 @@ cpp11::list cpp_veil_aev(
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::ExposureColumns exposure;
     exposure.start = exposureColumn(columnNames, columnTypes, "E2R_start", veil::Type::Datey);
@@ -2113,7 +2343,7 @@ cpp11::list cpp_veil_aev(
 
     const AevBuild built =
         buildAev(mortality, weight, R_NilValue, R_NilValue, include, columnNames, columnTypes,
-                 constraints, encoding.mapping, exposure);
+                 constraints, encoding.domains, exposure);
     const veil::Block& block = built.block;
     const BlockPipelineResult& layout = built.layout;
 
@@ -2216,7 +2446,7 @@ cpp11::list cpp_veil_fit(
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::ExposureColumns exposure;
     exposure.start = exposureColumn(columnNames, columnTypes, "E2R_start", veil::Type::Datey);
@@ -2226,7 +2456,7 @@ cpp11::list cpp_veil_fit(
 
     FitBuild built = buildFit(mortality, terms, weight, val_relevance, val_distance,
                               include, columnNames, columnTypes, constraints,
-                              encoding.mapping, exposure);
+                              encoding.domains, exposure);
     veil::Block& block = built.block;
 
     const R_xlen_t records = columns.size() == 0 ? 0 : Rf_xlength(VECTOR_ELT(SEXP(columns), 0));
@@ -2437,7 +2667,7 @@ cpp11::writable::list runFitSpecs(
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::ExposureColumns exposure;
     exposure.start = exposureColumn(columnNames, columnTypes, "E2R_start", veil::Type::Datey);
@@ -2484,7 +2714,7 @@ cpp11::writable::list runFitSpecs(
             std::vector<double> checkTotals;
             const auto pairs = veil::disjointCheckPairs(static_cast<size_t>(terms.size()));
             const size_t bad = runDisjointCheck(terms, spec.include, columnNames, columnTypes,
-                                                constraints, encoding.mapping, exposure, views,
+                                                constraints, encoding.domains, exposure, views,
                                                 static_cast<size_t>(records),
                                                 static_cast<size_t>(threads), checkTotals);
             if (bad < pairs.size())
@@ -2502,7 +2732,7 @@ cpp11::writable::list runFitSpecs(
 
         builds.push_back(buildFit(cpp11::list(spec.mortality), terms, spec.weight,
                                   spec.valRelevance, spec.valDistance, spec.include, columnNames,
-                                  columnTypes, constraints, encoding.mapping, exposure,
+                                  columnTypes, constraints, encoding.domains, exposure,
                                   spec.disjoint));
     }
 
@@ -2712,7 +2942,7 @@ cpp11::list cpp_veil_run(
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::ExposureColumns exposure;
     exposure.start = exposureColumn(columnNames, columnTypes, "E2R_start", veil::Type::Datey);
@@ -2749,7 +2979,7 @@ cpp11::list cpp_veil_run(
             columnNames,
             columnTypes,
             constraints,
-            encoding.mapping,
+            encoding.domains,
             exposure));
     }
 
@@ -2840,15 +3070,15 @@ cpp11::list cpp_veil_intervals(cpp11::list node, cpp11::list columns)
     std::vector<veil::TypeFull> columnTypes;
     std::vector<std::optional<veil::TypeWithConstraints>> constraints;
     veil::ColumnSet set;
-    const TextEncoding encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
+    CrossingDomains encoding = prepareColumns(columns, columnNames, set, columnTypes, constraints);
 
     veil::Tree tree;
     veil::ObjStore objs;
-    tree.setRoot(ingest(tree, objs, node, columnNames));
+    tree.setRoot(ingest(tree, objs, node, columnNames, encoding.domains));
     const PipelineResult result =
-        runTreePipeline(tree, objs, columnTypes, constraints, encoding.mapping);
+        runTreePipeline(tree, objs, columnTypes, constraints, encoding.domains);
 
-    return dumpTree(tree, result.timeVarying, encoding.mapping, &result.intervals);
+    return dumpTree(tree, result.timeVarying, encoding.domains, &result.intervals);
 }
 
 // THE DENSE LINEAR ALGEBRA ONE NEWTON STEP NEEDS, EXPOSED FOR TESTING AND NOTHING ELSE.

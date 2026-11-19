@@ -62,36 +62,41 @@ test_that("a missing logical value is refused", {
   expect_error(cpp_veil_scan(list(x = c(TRUE, NA, FALSE))), "missing logical")
 })
 
-test_that("a character column is refused, because text reaches veil as a factor", {
-  expect_error(cpp_veil_scan(list(s = c("a", "b"))), "must be a factor")
+test_that("a character or factor column cannot be scanned; text must be encoded", {
+  expect_error(cpp_veil_scan(list(s = c("a", "b"))), "must be encoded")
+  expect_error(cpp_veil_scan(list(s = factor(c("a", "b")))), "must be encoded")
 })
 
-# A factor is scanned as a category: its codes are remapped onto the crossing's shared numbering, so
-# the range reported is in that numbering rather than in the factor's own.
-test_that("a factor column scans as a category over its codes", {
-  res <- cpp_veil_scan(list(sex = factor(c("male", "female", "male"))))
+# An encoded column is scanned as a category over its domain's own codes, which cross untouched.
+test_that("an encoded column scans as a category over its codes", {
+  sexes <- categorical(labels = c("female", "male"))
+  res <- cpp_veil_scan(list(sex = encode(c("male", "female", "male"), sexes)))
   i <- which(res$names == "sex")
 
   expect_equal(res$types[i], "category")
   expect_false(res$has_nas[i])
   expect_false(res$constant[i])
-  expect_equal(res$min[i], 0)
-  expect_equal(res$max[i], 1)
+  expect_equal(res$min[i], 1)
+  expect_equal(res$max[i], 2)
 })
 
-test_that("a constant factor column is seen to be constant", {
-  res <- cpp_veil_scan(list(sex = factor(c("male", "male"))))
+test_that("a constant encoded column is seen to be constant", {
+  sexes <- categorical(labels = c("female", "male"))
+  res <- cpp_veil_scan(list(sex = encode(c("male", "male"), sexes)))
   i <- which(res$names == "sex")
 
   expect_true(res$constant[i])
   expect_false(res$has_nas[i])
 })
 
-# A category has no missing value: its storage is `int`, which carries no platform-independent NA, so
-# an NA factor is refused where it is read rather than marked and carried. Only double, datey and
-# durationy have a missing state. A category column therefore never reports `has_nas`.
-test_that("a factor column carrying an NA is refused when it is read", {
-  expect_error(cpp_veil_scan(list(sex = factor(c("male", NA, "female")))), "must not contain NA")
-  expect_error(cpp_veil_scan(list(sex = factor(c(NA, NA), levels = c("male", "female")))),
-               "must not contain NA")
+# Code 0 is a category's invalid value, so the scan counts it as missing, exactly as it does an
+# out-of-range datey. That is what stops `is.na()` on the column folding to false.
+test_that("code 0 in an encoded column is reported as missing", {
+  sexes <- categorical(labels = c("female", "male"))
+  res <- cpp_veil_scan(list(sex = encode(c("male", NA, "female"), sexes)))
+  i <- which(res$names == "sex")
+
+  expect_true(res$has_nas[i])
+  expect_equal(res$min[i], 1)
+  expect_equal(res$max[i], 2)
 })

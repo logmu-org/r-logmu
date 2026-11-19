@@ -11,6 +11,7 @@
 #include <string>
 #include <variant>
 #include <vector>
+#include "veil/CategoryDomain.hpp"
 #include "veil/Node.hpp"
 #include "veil/ObjStore.hpp"
 #include "veil/Op.hpp"
@@ -58,16 +59,17 @@ inline bool isClickInt(Type t) noexcept { return t == Type::Datey || t == Type::
 // Everything that can take part in arithmetic as a number.
 inline bool isNumeric(Type t) noexcept { return isDoubleFamily(t) || isClickInt(t); }
 
-// The two forms one category value takes: the string a front end wrote, and the index the core
+// The two forms one category value takes: the string a front end wrote, and the code the core
 // compares. `passEncodeText` turns the first into the second, and runs straight after this pass.
 inline bool isTextual(Type t) noexcept { return t == Type::Text || t == Type::Category; }
 
 // Two operands are comparable when they are the same type, or one is a plain number that widens the
-// other (datey / durationy to years, bool to 0 / 1).
+// other (datey / durationy to years, bool to 0 / 1). Two categories must also share a domain, which
+// `boolResult` checks with the domain ids in hand.
 //
 // TEXT AGAINST CATEGORY IS THE UNENCODED FORM OF CATEGORY AGAINST CATEGORY. `.i$sex == "male"` is a
-// column of indices against a string, and stays that way until `passEncodeText` resolves the string
-// against the crossing's StringMapping. Admitting it here rather than after encoding is what lets the
+// column of codes against a string, and stays that way until `passEncodeText` resolves the string
+// against the column's domain. Admitting it here rather than after encoding is what lets the
 // encoding pass read the annotated types it needs to know which literals are category values at all.
 inline bool comparable(Type a, Type b) noexcept
 {
@@ -171,7 +173,14 @@ inline TypeFull doubleResult(Op op, const std::vector<TypeFull>& args)
     return TypeFull::createDouble();
 }
 
-inline TypeFull boolResult(Op op, const std::vector<TypeFull>& args)
+// Whether a category operand's domain is ordered. Without a domain table nothing is.
+inline bool isOrderedCategory(const TypeFull& type, const DomainTable* domains)
+{
+    return type.type == Type::Category && domains != nullptr && type.domain != noDomain
+        && domains->at(type.domain).isOrdered();
+}
+
+inline TypeFull boolResult(Op op, const std::vector<TypeFull>& args, const DomainTable* domains)
 {
     if (opInfo(op).category == OpCategory::Logical)
     {
@@ -186,38 +195,37 @@ inline TypeFull boolResult(Op op, const std::vector<TypeFull>& args)
         return TypeFull::createBool();
     }
 
+    // A category's invalid value is code 0, so `is_na` asks whether a code is 0.
     if (op == Op::IsNa)
     {
         const Type t = args[0].type;
-        if (t != Type::Double && !isClickInt(t))
+        if (t != Type::Double && !isClickInt(t) && t != Type::Category)
         {
-            throw std::runtime_error("veil: `is_na` applies to double, datey or durationy, not "
+            throw std::runtime_error("veil: `is_na` applies to double, datey, durationy or category, not "
                                      + typeLabel(args[0]) + ".");
         }
         return TypeFull::createBool();
     }
 
-    // TEXT HAS NO ORDERING, so `<` on it is refused here on type -- `comparable` says only that two
-    // operands may be compared, not by which operator. Refused at annotation rather than at lowering
-    // because it is a fact about the type.
+    // AN ORDERING NEEDS AN ORDERED DOMAIN. A category in an ordered domain compares by rank, which
+    // lowering reads out of the domain; anything else records which value, not where it sits in a
+    // sequence, so only `==` and `!=` apply. Text on both sides has no domain at all.
     //
-    // CATEGORY IS BANNED ALONGSIDE TEXT AND IS THE CASE THAT ACTUALLY FIRES. A text column arrives as
-    // a factor, so `.i$sex < "male"` is category against text and never text against text; leaving
-    // this on Text alone would have let every real expression through to lowering, which refuses it
-    // with a message about storage rather than about meaning.
-    //
-    // THE MESSAGE SAYS TEXT WHATEVER THE OPERAND TYPES SAY (Tim, 2026-08-11). A user writing this
-    // wrote strings and has never heard the word category: it is the name of the encoded form they
-    // never see. Naming the type they wrote is what makes the complaint actionable.
-    //
-    // CHECKED BEFORE `comparable`, so that the answer to `.i$sex < .i$age` is that text cannot be
-    // ordered rather than that the two types do not compare -- the ordering is the user's mistake and
-    // the mismatch merely follows from it.
+    // CHECKED BEFORE `comparable`, so that the answer to `.i$sex < .i$age` is that the categories
+    // cannot be ordered rather than that the two types do not compare -- the ordering is the user's
+    // mistake and the mismatch merely follows from it.
     if (isOrderingComparison(op) && (isTextual(args[0].type) || isTextual(args[1].type)))
     {
-        throw std::runtime_error("veil: `" + monikerString(op) + "` cannot order text; text records "
-                                 "which value, not where it sits in a sequence, so only `==` and "
-                                 "`!=` apply.");
+        const bool firstOrdered = isOrderedCategory(args[0], domains);
+        const bool secondOrdered = isOrderedCategory(args[1], domains);
+        const bool firstOk = firstOrdered || (args[0].type == Type::Text && secondOrdered);
+        const bool secondOk = secondOrdered || (args[1].type == Type::Text && firstOrdered);
+        if (!firstOk || !secondOk)
+        {
+            throw std::runtime_error("veil: `" + monikerString(op) + "` cannot order these values; only "
+                                     "a category in an ordered domain has an order, so otherwise only "
+                                     "`==` and `!=` apply.");
+        }
     }
 
     // A comparison.
@@ -226,30 +234,29 @@ inline TypeFull boolResult(Op op, const std::vector<TypeFull>& args)
         throw std::runtime_error("veil: `" + monikerString(op) + "` cannot compare " + typeLabel(args[0])
                                  + " with " + typeLabel(args[1]) + ".");
     }
+    if (args[0].type == Type::Category && args[1].type == Type::Category
+        && args[0].domain != args[1].domain)
+    {
+        throw std::runtime_error("veil: `" + monikerString(op) + "` cannot compare categories from "
+                                 "different domains; encode both with the same domain.");
+    }
     return TypeFull::createBool();
 }
 
 // The common type of a select's two branches. Equal types agree; otherwise a branch widens only when
 // a plain number meets a number.
-// A SELECT MAY PRODUCE A CATEGORY BUT MAY NOT CHOOSE BETWEEN WRITTEN STRINGS (ruled 2026-08-11).
 //
-// `ifelse(.i$smoker, .i$sex, .i$spouse)` is allowed and works: both branches are columns, so both are
-// already indices into the crossing's StringMapping and the select is an ordinary choice between two
-// values of one type. That shape is a real one -- test against the member's own sex or their
-// spouse's, depending on a flag.
+// A SELECT MAY PRODUCE A CATEGORY, BUT ONLY FROM ONE DOMAIN, AND MAY NOT CHOOSE BETWEEN WRITTEN
+// STRINGS (ruled 2026-08-11, domains added 2026-11-19).
 //
-// `ifelse(.i$smoker, "heavy", "light")` is refused. The mapping is built from the COLUMNS, at the
-// boundary, before any expression is typed -- `Category.max` on every column's type is its size -- so
-// a string that no column holds has no index and cannot be given one without rebuilding the mapping
-// after ingest and re-typing everything against it. That is real machinery.
+// `ifelse(.i$smoker, .i$sex, .i$spouse_sex)` is allowed when both columns were encoded with the same
+// domain: both are then codes of one type and the select is an ordinary choice between them. That
+// shape is a real one -- test against the member's own sex or their spouse's, depending on a flag.
+// Columns from different domains do not mix, whatever their labels happen to share.
 //
-// What it would buy is nothing. A category value's only operation is equality, so every use of a
-// computed one is a comparison, and every such comparison is the plain disjunction written out:
-// `ifelse(c, "a", "b") == .i$x` is `(c & .i$x == "a") | (!c & .i$x == "b")`. No expressive power is
-// lost, and the rule stays statable in one line.
-//
-// TO REVERSE THIS: give the mapping the tree's text literals as well as the columns' levels, which
-// means finding them before `rColumnType` runs. Nothing else here would need to change.
+// `ifelse(.i$smoker, "heavy", "light")` is refused. Text has no domain until it meets a category
+// value, and here it meets none. Nothing is lost: a category value's every use is a comparison, and
+// `ifelse(c, "a", "b") == .i$x` is `(c & .i$x == "a") | (!c & .i$x == "b")` written out.
 inline TypeFull branchCommonType(const TypeFull& x, const TypeFull& y)
 {
     if (x.type == Type::Text || y.type == Type::Text)
@@ -259,6 +266,11 @@ inline TypeFull branchCommonType(const TypeFull& x, const TypeFull& y)
     }
 
     if (x == y) { return x; }
+    if (x.type == Type::Category && y.type == Type::Category)
+    {
+        throw std::runtime_error("veil: `select` cannot choose between categories from different "
+                                 "domains; encode both with the same domain.");
+    }
     if (isDoubleFamily(x.type) && isDoubleFamily(y.type)) { return TypeFull::createDouble(); }
     if (x.type == Type::Double && isClickInt(y.type)) { return TypeFull::createDouble(); }
     if (y.type == Type::Double && isClickInt(x.type)) { return TypeFull::createDouble(); }
@@ -275,32 +287,60 @@ inline TypeFull selectResult(const std::vector<TypeFull>& args)
     return branchCommonType(args[1], args[2]);
 }
 
-// An obj node's type. An include resolves to a datey_interval; a mortality table is left untyped,
-// because it is only ever the first argument of vector_log_mu, which is checked directly.
+// An obj node's type. An include resolves to a datey_interval; a mortality table and a category map
+// are left untyped, because each is only ever the first argument of the one op that reads it --
+// vector_log_mu or map_lookup -- which is checked directly.
 inline std::optional<TypeFull> objType(const ObjPayload& payload, const ObjStore& objs)
 {
     const Obj& obj = objs.at(payload.obj);
     if (std::holds_alternative<Include>(obj)) { return TypeFull::createDateyInterval(); }
     if (std::holds_alternative<MortalityConst>(obj)) { return TypeFull::createDouble(); }
-    return std::nullopt; // MortalityTable.
+    return std::nullopt; // MortalityTable, CategoryMap.
 }
 
-// The value type of an operand. Everything except a mortality table has one by the time a parent is
-// reached; a table appearing anywhere but vector_log_mu's first argument is caught here.
+// The value type of an operand. Everything except a mortality table or a map has one by the time a
+// parent is reached; either appearing anywhere but its own op's first argument is caught here.
 inline TypeFull operandType(const Tree& tree, NodeId argId)
 {
     const std::optional<TypeFull>& type = tree.at(argId).type;
     if (!type.has_value())
     {
-        throw std::runtime_error("veil: a mortality table can only be the first argument of `vector_log_mu`.");
+        throw std::runtime_error("veil: a mortality table or a category map can only be the first "
+                                 "argument of `vector_log_mu` or `map_lookup`.");
     }
     return *type;
 }
 
-inline TypeFull callType(const Tree& tree, const CallPayload& call, const ObjStore& objs)
+inline TypeFull callType(const Tree& tree, const CallPayload& call, const ObjStore& objs, const DomainTable* domains)
 {
     switch (call.op)
     {
+        case Op::MapLookup:
+        {
+            const Node& mapNode = tree.at(call.args[0]);
+            const CategoryMap* map = isObj(mapNode)
+                ? std::get_if<CategoryMap>(&objs.at(std::get<ObjPayload>(mapNode.payload).obj))
+                : nullptr;
+            if (map == nullptr)
+            {
+                throw std::runtime_error("veil: `map_lookup` expects a category map as its first argument.");
+            }
+            const TypeFull key = operandType(tree, call.args[1]);
+            if (key.type != Type::Category || key.domain != map->keyDomain)
+            {
+                std::string message = "veil: this map looks up codes of one domain";
+                if (domains != nullptr && map->keyDomain != noDomain)
+                {
+                    message += ", " + domains->describe(map->keyDomain);
+                }
+                message += ", but was given ";
+                message += key.type == Type::Category && domains != nullptr && key.domain != noDomain
+                    ? domains->describe(key.domain) : typeLabel(key);
+                message += ".";
+                throw std::runtime_error(message);
+            }
+            return map->valueType;
+        }
         case Op::VectorLogMu:
         {
             const Node& tableNode = tree.at(call.args[0]);
@@ -331,11 +371,12 @@ inline TypeFull callType(const Tree& tree, const CallPayload& call, const ObjSto
 
     switch (opInfo(call.op).resultRule)
     {
-        case ResultRule::AlwaysBool: return boolResult(call.op, args);
+        case ResultRule::AlwaysBool: return boolResult(call.op, args, domains);
         case ResultRule::AlwaysDouble: return doubleResult(call.op, args);
         case ResultRule::SameAsBranches: return selectResult(args);
         case ResultRule::SameAsArgs: return arithmeticResult(call.op, args);
         case ResultRule::AlwaysVector: return TypeFull::createDouble(); // Handled above; defensive.
+        case ResultRule::FromMap: break; // Handled above.
     }
     throw std::runtime_error("veil: `" + monikerString(call.op) + "` has no result rule.");
 }
@@ -345,7 +386,13 @@ inline TypeFull callType(const Tree& tree, const CallPayload& call, const ObjSto
 // Fills the type of every node whose type is not already set, in a single forward pass. The builders
 // add a node's children before the node itself, so every argument has a smaller id and is already
 // typed by the time its parent is reached.
-inline void passAnnotateTypes(Tree& tree, const std::vector<TypeFull>& columnTypes, const ObjStore& objs)
+//
+// `domains` says which category domains are ordered. A caller without one gets no ordering at all.
+inline void passAnnotateTypes(
+    Tree& tree,
+    const std::vector<TypeFull>& columnTypes,
+    const ObjStore& objs,
+    const DomainTable* domains = nullptr)
 {
     for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id)
     {
@@ -383,7 +430,7 @@ inline void passAnnotateTypes(Tree& tree, const std::vector<TypeFull>& columnTyp
             {
                 if (argId >= id) { throw std::logic_error("veil: a call's argument was built after it."); }
             }
-            node.type.emplace(detail::callType(tree, call, objs));
+            node.type.emplace(detail::callType(tree, call, objs, domains));
         }
     }
 }

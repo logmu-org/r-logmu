@@ -134,7 +134,8 @@ as_at <- function(x) {
 #' @param as_at The 'as at' date of the valuation data.
 #' @param on_unreadable What to do about columns whose type **logmu** cannot
 #' read (anything other than `double`, `integer`, `logical`, `character`,
-#' `factor`, `datey` or `durationy`): `"error"` (the default) rejects them,
+#' `factor`, `datey`, `durationy`, `categorical_encoded` or `naxp_encoded`):
+#' `"error"` (the default) rejects them,
 #' `"warn"` keeps them with a warning, and `"ignore"` keeps them silently. The
 #' special columns (`birth`, the `E2R_*` columns, `count`) are always checked.
 #' @returns An `exp_data` or `val_data`.
@@ -444,7 +445,8 @@ check_column_is_valid <- function(columns, col_name) {
 
 # The column types logmu can read.
 logmu_readable_types <- c("double", "integer", "logical", "character",
-                          "factor", "datey", "durationy")
+                          "factor", "datey", "durationy", "categorical_encoded",
+                          "naxp_encoded")
 
 is_logmu_readable <- function(column) {
   is_pure_numeric(column) ||   # raw double or integer
@@ -452,7 +454,9 @@ is_logmu_readable <- function(column) {
     is_pure_text(column) ||
     is.factor(column) ||
     datey::is_datey(column) ||
-    datey::is_durationy(column)
+    datey::is_durationy(column) ||
+    is_categorical_encoded(column) ||
+    is_naxp_encoded(column)
 }
 
 # Apply the `on_unreadable` policy to any ordinary column logmu cannot read.

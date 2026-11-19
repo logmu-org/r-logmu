@@ -35,21 +35,14 @@ resolve_settings <- function(settings, overdispersion, time_scale) {
 # The columns as the engine wants them: a plain named list, with the data.frame
 # machinery (row names and the class) left behind.
 #
-# CHARACTER COLUMNS BECOME FACTORS HERE, which is the whole of R's side of text
-# handling. The engine compares text as integer indices, and `factor()` is R's
-# own C implementation of turning a column of strings into exactly that -- so
-# the O(rows) work happens once, in the code that already exists for it, and
-# what crosses is an integer column plus a handful of level strings. The engine
-# merges those level tables into one numbering per crossing; nothing here has to
-# know how the levels of two columns line up.
-#
-# A column that is already a factor is left alone, levels and all.
+# TEXT CROSSES ONLY ENCODED (ruled 2026-11-18). A `categorical_encoded` or
+# `naxp_encoded` column carries its domain, and the engine compares its codes.
+# A character or factor column crosses as it is: the engine leaves it unread,
+# and refuses an expression that refers to it, saying to encode it. That keeps
+# a dataset's unused text, such as an identifier, from stopping anything.
 exp_data_columns <- function(exp_data) {
   columns <- unclass(exp_data)
   attributes(columns) <- list(names = names(columns))
-
-  text <- vapply(columns, is.character, logical(1L))
-  columns[text] <- lapply(columns[text], factor)
   columns
 }
 

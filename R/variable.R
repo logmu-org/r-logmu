@@ -60,15 +60,17 @@ new_variable <- function(ast, static) {
 }
 
 # Return the narrowest concept type provable for `ast`:
-#   uses .t                   -> variable
-#   time-invariant, logical   -> indicator
-#   time-invariant, otherwise -> static_variable
+#   uses .t                      -> variable
+#   time-invariant, logical      -> indicator
+#   time-invariant, categorical  -> categorical_variable
+#   time-invariant, otherwise    -> static_variable
 # (A time-invariant numeric expression that is really {0,1} cannot be proven so
 # structurally; it stays a static_variable here and may still be optimised once
 # the data is known.)
 it_specialise <- function(ast) {
   if (it_uses_t(ast)) return(new_variable(ast, static = FALSE))
   if (it_is_logical(ast)) return(new_indicator(ast))
+  if (it_is_categorical(ast)) return(new_categorical_variable(ast))
   new_variable(ast, static = TRUE)
 }
 

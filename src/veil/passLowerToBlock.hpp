@@ -6,12 +6,15 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
 #include "veil/Block.hpp"
+#include "veil/CategoryDomain.hpp"
+#include "veil/CategoryMap.hpp"
 #include "veil/ColumnView.hpp" // ColumnId
 #include "veil/Instruction.hpp"
 #include "veil/MortalityTable.hpp"
@@ -80,7 +83,8 @@ enum class StorageClass
     Number,  // double
     Click,   // datey, durationy -- integer clicks on the annual grid
     Logical, // bool
-    Code,    // category, text -- an integer code, which is not a number and does not convert to one
+    Code,    // category, text -- an integer code, which is not a number and does not convert to one,
+             // though an ordered domain gives each code a rank that is
 };
 
 inline StorageClass storageOf(const TypeFull& type)
@@ -136,8 +140,12 @@ struct Lowerer final
     const std::vector<char>& timeVarying;
     std::optional<ExposureColumns> exposure;
     std::optional<ObjId> includeObj;
+    const DomainTable* domains;
     Block block;
     std::vector<OperandId> operandOfNode;
+
+    // The rank map of each ordered domain this block compares, built the first time it is needed.
+    std::map<int, MapId> rankMapOfDomain;
 
     // Set while the include is being lowered, which is the only thing that belongs in the prologue.
     bool intoPrologue = false;
@@ -155,9 +163,10 @@ struct Lowerer final
         const ObjStore& objs,
         const std::vector<char>& timeVarying,
         const std::optional<ExposureColumns>& exposure,
-        std::optional<ObjId> includeObj)
+        std::optional<ObjId> includeObj,
+        const DomainTable* domains)
         : tree(tree), objs(objs), timeVarying(timeVarying), exposure(exposure),
-            includeObj(includeObj), operandOfNode(tree.size(), invalidOperandId) {}
+            includeObj(includeObj), domains(domains), operandOfNode(tree.size(), invalidOperandId) {}
 
     // Every instruction goes through here so that a gate's own expression, which lowers by the same
     // ordinary paths as anything else, lands in the prologue along with the clip that reads it.
@@ -486,7 +495,8 @@ struct Lowerer final
                 require(resultStorage == StorageClass::Logical);
                 if (op == Op::IsNa)
                 {
-                    require(storageAt(0) == StorageClass::Number || storageAt(0) == StorageClass::Click);
+                    // A category's code 0 is its invalid value, so a code may be tested too.
+                    require(storageAt(0) != StorageClass::Logical);
                     return;
                 }
                 // Both sides are read the same way, which asNumber has already arranged where they
@@ -494,11 +504,9 @@ struct Lowerer final
                 require(storageAt(0) == storageAt(1));
                 if (storageAt(0) == StorageClass::Code)
                 {
-                    // TWO SEPARATE RULES, and only the second of them ever lifted. Ordering a code is
-                    // refused permanently -- a code says which value, not where it sits in a
-                    // sequence -- whereas equality was refused only until a literal could be encoded
-                    // to a code, which passEncodeText now does. Keeping them apart is what let the
-                    // second lift without touching the first.
+                    // A CODE IS NEVER ORDERED DIRECTLY. An ordering between categories of an ordered
+                    // domain is turned into one between their ranks before it reaches here, by
+                    // lowerCall; a code in an unordered domain has no order to give.
                     if (isOrderingComparison(op))
                     {
                         throw std::runtime_error(
@@ -523,6 +531,7 @@ struct Lowerer final
 
             case OpCategory::TimeVector:
             case OpCategory::Finalise:
+            case OpCategory::Lookup:
                 break;
         }
 
@@ -685,6 +694,77 @@ struct Lowerer final
         return result;
     }
 
+    // A category map applied to a code. As with a mortality table, THE MAP IS NOT AN OPERAND: it is
+    // copied into the block as a parameter of the instruction, and only the code is lowered.
+    //
+    // ALWAYS PER-INDIVIDUAL. A code is never a time vector -- a time-varying value is always a double
+    // -- so a lookup is a scalar, and a vector expression that uses one broadcasts it as it would any
+    // other per-individual value.
+    OperandId lowerMapLookup(const Node& node, const std::vector<NodeId>& argNodes)
+    {
+        if (argNodes.size() != 2)
+        {
+            throw std::runtime_error("veil: `map_lookup` takes a map and a code.");
+        }
+
+        const Node& mapNode = this->tree.at(argNodes[0]);
+        const CategoryMap* map = isObj(mapNode)
+            ? std::get_if<CategoryMap>(&this->objs.at(std::get<ObjPayload>(mapNode.payload).obj))
+            : nullptr;
+        if (map == nullptr)
+        {
+            throw std::runtime_error("veil: `map_lookup` expects a category map as its first argument.");
+        }
+        if (!map->isWellFormed())
+        {
+            throw std::runtime_error("veil: a category map's values do not match its value type.");
+        }
+
+        const OperandId code = this->lower(argNodes[1]);
+        if (this->isVector(code) || storageOf(this->block.operandAt(code).type) != StorageClass::Code)
+        {
+            throw std::runtime_error("veil: `map_lookup` needs a per-individual category code.");
+        }
+
+        if (!(node.type.value() == map->valueType))
+        {
+            throw std::runtime_error("veil: a map lookup's type does not match its map's values.");
+        }
+
+        const MapId mapId = this->block.addMap(*map);
+        const OperandId result = this->block.addTemp(map->valueType);
+        this->emit(makeParameterisedInstruction(Op::MapLookup, result, mapId, code));
+        return result;
+    }
+
+    // The rank of a code in its ordered domain, as a number, so that an ordering between two
+    // categories becomes one between two doubles. The ranks are a dense map the block owns, built
+    // once per domain and shared by every comparison in the block that needs it.
+    OperandId rankOf(OperandId code)
+    {
+        const TypeFull type = this->block.operandAt(code).type;
+        if (type.type != Type::Category || this->domains == nullptr || type.domain == noDomain
+            || !this->domains->at(type.domain).isOrdered())
+        {
+            throw std::runtime_error("veil: only a category in an ordered domain can be ordered.");
+        }
+
+        auto found = this->rankMapOfDomain.find(type.domain);
+        if (found == this->rankMapOfDomain.end())
+        {
+            CategoryMap ranks;
+            ranks.keyDomain = type.domain;
+            ranks.dense = true;
+            for (const double rank : this->domains->ranks(type.domain)) { ranks.values.push_back(ScalarValue(rank)); }
+            ranks.undefined = ScalarValue(0.0);
+            found = this->rankMapOfDomain.emplace(type.domain, this->block.addMap(std::move(ranks))).first;
+        }
+
+        const OperandId result = this->block.addTemp(TypeFull::createDouble());
+        this->emit(makeParameterisedInstruction(Op::MapLookup, result, found->second, code));
+        return result;
+    }
+
     OperandId lowerCall(NodeId id, const Node& node, const CallPayload& call)
     {
         // Stated once here rather than at each `node.type.value()` below. An untyped call means a
@@ -706,6 +786,11 @@ struct Lowerer final
         if (call.op == Op::VectorLogMu)
         {
             return this->lowerVectorLogMu(call.args);
+        }
+
+        if (call.op == Op::MapLookup)
+        {
+            return this->lowerMapLookup(node, call.args);
         }
 
         // `.t - offset` is recognised before its arguments are lowered, so that the subtraction
@@ -746,6 +831,15 @@ struct Lowerer final
             args[1] = this->asNumber(args[1]);
         }
 
+        // An ordering between categories compares their ranks. passAnnotateTypes has already checked
+        // that both sides are in one ordered domain.
+        if (isOrderingComparison(call.op) && args.size() == 2
+            && storageOf(this->block.operandAt(args[0]).type) == StorageClass::Code)
+        {
+            args[0] = this->rankOf(args[0]);
+            args[1] = this->rankOf(args[1]);
+        }
+
         const TypeFull resultType = node.type.value();
         this->requireScalarOperands(call.op, resultType, args);
 
@@ -762,7 +856,7 @@ struct Lowerer final
 
         if (isObj(node))
         {
-            throw std::runtime_error("veil: a mortality or include object cannot yet be lowered.");
+            throw std::runtime_error("veil: a mortality, include or map object cannot yet be lowered.");
         }
 
         OperandId operand = invalidOperandId;
@@ -812,12 +906,16 @@ struct Lowerer final
 // `exposure` says where the time vector comes from. Leaving it empty is how a caller states that the
 // expression must not sample time; anything that does is then refused by name rather than reading a
 // grid that was never built.
+//
+// `domains` supplies the ranks an ordering between categories compares. A caller without one can
+// lower anything but such an ordering.
 inline Block passLowerToBlock(
     const Tree& tree,
     const ObjStore& objs,
     const std::vector<char>& timeVarying,
     const std::optional<ExposureColumns>& exposure = std::nullopt,
-    std::optional<ObjId> includeObj = std::nullopt)
+    std::optional<ObjId> includeObj = std::nullopt,
+    const DomainTable* domains = nullptr)
 {
     if (tree.roots().empty())
     {
@@ -829,7 +927,7 @@ inline Block passLowerToBlock(
                                  "tagging pass after anything that adds a node.");
     }
 
-    detail::Lowerer lowerer(tree, objs, timeVarying, exposure, includeObj);
+    detail::Lowerer lowerer(tree, objs, timeVarying, exposure, includeObj, domains);
 
     // An include is resolved EAGERLY, before the body, rather than when something first samples time.
     // Two reasons, and the second is the one that matters: the clip decides the exposure, so it has

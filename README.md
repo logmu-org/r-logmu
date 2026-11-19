@@ -51,7 +51,7 @@ Netherlands.
 A typical A/E analysis — data to charts — takes under 20 lines of R:
 
 ``` r
-# exp_data: experience dataset with fields sex (character) and pension (double)
+# exp_data: experience dataset with fields sex (categorical) and pension (double)
 S4PMA <- mortality_table(...)
 S4PFA_110 <- mortality_table(...)
 

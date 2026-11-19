@@ -50,7 +50,8 @@ lives <- 4000
 
 population <- data.frame(
   birth     = datey::datey(2015 - sample(55:89, lives, replace = TRUE)),
-  sex       = sample(c("male", "female"), lives, replace = TRUE, prob = c(0.6, 0.4)),
+  sex       = encode(sample(c("male", "female"), lives, replace = TRUE, prob = c(0.6, 0.4)),
+                     categorical(labels = c("female", "male"))),
   pension   = round(exp(rnorm(lives, log(12000), 0.7))),
   E2R_start = datey::datey(2015 + ifelse(runif(lives) < 0.25, runif(lives, 0, 3), 0))
 )

@@ -58,6 +58,8 @@ Every group is an \link{indicator}, so \eqn{V = \Omega E} holds within each.
 
 \code{.source} may be:
 \itemize{
+\item a \code{\link[=categorical]{categorical()}} domain, or a \code{categorical_encoded} vector or column,
+giving every category of the domain, in its order if it has one;
 \item a \strong{factor}, giving its declared \code{levels()} in their declared order,
 including any level no record uses;
 \item a \strong{character} vector or column, giving its distinct values in
@@ -66,10 +68,10 @@ alphabetical order;
 named by the field, which requires \code{variable} to be a plain field.
 }
 
-Prefer a factor when the breakdown is to be reused across several datasets.
-A factor's levels are a property of the column rather than of its contents,
-so every dataset yields the same groups in the same order and the results
-stay comparable. Two character columns need not.
+Prefer a \code{categorical} domain when the breakdown is to be reused across
+several datasets. Its categories are a declaration rather than a property of
+any dataset's contents, so every dataset yields the same groups in the same
+order and the results stay comparable. Two character columns need not.
 }
 
 \section{Checking}{

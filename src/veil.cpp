@@ -16,6 +16,8 @@
 
 // The data structures.
 #include "veil/Block.hpp"
+#include "veil/CategoryDomain.hpp"
+#include "veil/CategoryMap.hpp"
 #include "veil/Cholesky.hpp"
 #include "veil/ColumnScan.hpp"
 #include "veil/ColumnSet.hpp"
@@ -33,7 +35,6 @@
 #include "veil/Operand.hpp"
 #include "veil/RecordChunk.hpp"
 #include "veil/ScalarValue.hpp"
-#include "veil/StringMapping.hpp"
 #include "veil/ThreadPool.hpp"
 #include "veil/TimeGrid.hpp"
 #include "veil/Tree.hpp"
@@ -46,6 +47,7 @@
 // match and they sort together under the `pass` prefix.
 #include "veil/passAnnotateTypes.hpp"
 #include "veil/passCheckTimeInvariance.hpp"
+#include "veil/passEncodeText.hpp"
 #include "veil/passFoldConstants.hpp"
 #include "veil/passFoldIndicatorSquares.hpp"
 #include "veil/passFoldIntervalComparisons.hpp"

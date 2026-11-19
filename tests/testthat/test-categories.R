@@ -82,6 +82,18 @@ test_that("a factor source gives its declared levels, unused ones included", {
   expect_equal(names(groups), c("act", "def", "pen", "dep"))
 })
 
+test_that("a categorical source gives every category, in its order if it has one", {
+  unordered <- categorical(labels = c("pen", "act", "def"))
+  expect_equal(names(categories(.i$status, .source = unordered)), c("pen", "act", "def"))
+
+  ranked <- categorical(labels = c("pen", "act", "def"), sorted_codes = c(2, 3, 1))
+  expect_equal(names(categories(.i$status, .source = ranked)), c("act", "def", "pen"))
+
+  # An encoded vector gives its domain's categories, whichever it happens to hold.
+  held <- encode(c("act", "act"), unordered)
+  expect_equal(names(categories(.i$status, .source = held)), c("pen", "act", "def"))
+})
+
 test_that("a character source gives its distinct values, sorted", {
   groups <- categories(.i$status, .source = c("pen", "act", "pen", NA))
   expect_equal(names(groups), c("act", "pen"))
@@ -215,6 +227,9 @@ test_that("a category intersects with another include", {
 
 # ---- end to end over experience data ---------------------------------------
 
+# Text reaches the engine encoded, so the status column is encoded with its declared categories.
+statuses <- categorical(labels = c("act", "def", "pen"))
+
 exp_status <- function(status) {
   exp_data(
     list(
@@ -233,7 +248,7 @@ test_that("a categorical breakdown divides the exposure, and a declared level wi
   # The end-to-end witness, and the one that shows declared levels earning their keep: "pen" has no
   # records, so a breakdown built from observed values would be one row shorter and would not line
   # up with the same breakdown run over other data.
-  data <- exp_status(factor(c("act", "def", "act"), levels = c("act", "def", "pen")))
+  data <- exp_status(encode(c("act", "def", "act"), statuses))
   flat <- mortality_const(log_mu = -4)
   basis <- settings(overdispersion = 1)
 
@@ -247,7 +262,7 @@ test_that("a categorical breakdown divides the exposure, and a declared level wi
 })
 
 test_that("a joined group is the sum of the values it joins", {
-  data <- exp_status(factor(c("act", "def", "pen"), levels = c("act", "def", "pen")))
+  data <- exp_status(encode(c("act", "def", "pen"), statuses))
   flat <- mortality_const(log_mu = -4)
   basis <- settings(overdispersion = 1)
 

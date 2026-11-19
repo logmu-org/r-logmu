@@ -10,7 +10,7 @@
 
 cols <- list(
   birth  = datey::datey(1960),
-  sex    = factor("male"),
+  sex    = encode("male", categorical(labels = c("female", "male"))),
   salary = 30000,
   smoker = TRUE
 )
@@ -33,10 +33,10 @@ test_that("comparisons and logicals are bool", {
   expect_equal(root_type(cpp_veil_prepare(it_ast(~ is.na(.i$salary)), cols)), "bool")
 })
 
-# Text records WHICH value, not where it sits in a sequence, so ordering it is meaningless. Refused
-# on type, in the annotation pass, rather than left to lowering -- which is why these run through
-# cpp_veil_prepare and not through a calculation.
-test_that("text can be compared for equality but not ordered", {
+# A category in an unordered domain records WHICH value, not where it sits in a sequence, so ordering
+# it is meaningless. Refused on type, in the annotation pass, rather than left to lowering -- which is
+# why these run through cpp_veil_prepare and not through a calculation.
+test_that("an unordered category can be compared for equality but not ordered", {
   expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$sex == "male"), cols)), "bool")
   expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$sex != "male"), cols)), "bool")
 
@@ -48,10 +48,11 @@ test_that("text can be compared for equality but not ordered", {
   # Reversed, so the refusal follows the operand type rather than which side it sits on.
   expect_error(cpp_veil_prepare(it_ast(~ "male" < .i$sex), cols), "cannot order")
 
-  # Two text fields, so it is not the literal that is being refused.
-  two <- c(cols, list(scheme = factor("A")))
+  # Two category fields, so it is not the literal that is being refused. Being in different domains,
+  # they do not compare for equality either.
+  two <- c(cols, list(scheme = encode("A", categorical(labels = c("A", "B")))))
   expect_error(cpp_veil_prepare(it_ast(~ .i$sex < .i$scheme), two), "cannot order")
-  expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$sex == .i$scheme), two)), "bool")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex == .i$scheme), two), "different domains")
 })
 
 test_that("a mortality table's vector_log_mu is a double vector", {

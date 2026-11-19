@@ -11,9 +11,9 @@
 #include <string>
 #include <variant>
 #include <vector>
+#include "veil/CategoryDomain.hpp"
 #include "veil/Node.hpp"
 #include "veil/Op.hpp"
-#include "veil/StringMapping.hpp"
 #include "veil/Tree.hpp"
 #include "veil/Type.hpp"
 #include "veil/TypeFull.hpp"
@@ -21,27 +21,23 @@
 namespace veil
 {
 
-// Turns the strings a front end wrote into the indices the core compares.
+// Turns the strings a front end wrote into the codes the core compares.
 //
 // A text literal crosses as a string and reaches here still one: `.i$sex == "male"` is a category
-// column against text until this pass resolves "male" against the crossing's StringMapping. After it,
-// no Type::Text remains anywhere in the tree, which is the postcondition the lowering guard leans on.
+// column against text until this pass resolves "male" against the column's domain. After it, no
+// Type::Text remains anywhere in the tree, which is the postcondition the lowering guard leans on.
 //
-// WHY THE CORE RESOLVES THE STRING RATHER THAN THE FRONT END. Resolving is one lookup against a table
-// of levels; interning is a pass over every row. R does the second, as `factor()`, because it already
-// has it in C. Doing the first here as well would have meant a front end rewriting its own syntax
-// tree, and would have limited it to a literal written next to its column -- where this reads the
-// annotated types and so finds a literal wherever a category value is expected.
+// THE LITERAL IS RESOLVED AGAINST THE DOMAIN OF WHAT IT IS COMPARED WITH. A categorical's labels, or a
+// naxp's pattern through the front end's encoder. Reading the annotated types is what finds a literal
+// wherever a category value is expected, rather than only beside a column.
 //
-// AN ABSENT STRING IS ORDINARY, NOT AN ERROR. A typo, or a level in one dataset of a batch and not
-// another, gives a comparison that no record can satisfy, so it folds to a constant here and the
-// engine never runs it. That is the whole reason `indexOfString` reports absence rather than
-// answering with a sentinel index: an index that names no string would then have to be compared
-// against, and would collide with the marker for a record that holds no value at all.
+// TEXT THAT NAMES NO CATEGORY IS AN ERROR (ruled 2026-11-18). A declared domain is a closed list, so
+// `.i$sex == "mlae"` can only be a typo, and the domain does not depend on the data -- so a level
+// missing from one dataset of a batch is still a category. For a naxp it matters more still: text the
+// pattern rejects would encode to 0 and quietly match every invalid postcode.
 //
 // RUNS DIRECTLY AFTER passAnnotateTypes, which is what makes the operand types available, and before
-// passInsertCoercions, which has nothing to say about a category. Folding a comparison to a bool
-// leaves the annotation it already carried correct, so nothing needs re-annotating.
+// passInsertCoercions, which has nothing to say about a category.
 
 namespace detail
 {
@@ -59,13 +55,8 @@ inline bool isCategory(const Node& node) noexcept
 
 } // namespace detail
 
-inline void passEncodeText(Tree& tree, const StringMapping& mapping)
+inline void passEncodeText(Tree& tree, const DomainTable& domains)
 {
-    // Literals left stranded by a fold: the comparison above them became a constant, so they are
-    // still text but no longer reachable. Tracked rather than rewritten, because a literal may be
-    // shared and rewriting it would be reaching into a use this pass is not looking at.
-    std::vector<char> stranded(tree.size(), 0);
-
     for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id)
     {
         // Re-read rather than held: the loop rewrites nodes, and a reference taken before a rewrite
@@ -73,38 +64,38 @@ inline void passEncodeText(Tree& tree, const StringMapping& mapping)
         if (!isCall(tree.at(id))) { continue; }
 
         const CallPayload call = std::get<CallPayload>(tree.at(id).payload);
-        if ((call.op != Op::Eq && call.op != Op::Ne) || call.args.size() != 2) { continue; }
+        if (!isComparisonOp(call.op) || call.args.size() != 2) { continue; }
 
-        // Which side is the string and which the category. Ordering comparisons never reach here --
-        // passAnnotateTypes refuses them on type -- so equality is the whole of it.
+        // Which side is the string and which the category. An ordering reaches here only where the
+        // category's domain is ordered, which passAnnotateTypes has already checked.
         const NodeId first = call.args[0];
         const NodeId second = call.args[1];
 
         NodeId literalId = invalidNodeId;
+        NodeId categoryId = invalidNodeId;
         if (detail::isTextLiteral(tree.at(first)) && detail::isCategory(tree.at(second)))
         {
             literalId = first;
+            categoryId = second;
         }
         else if (detail::isTextLiteral(tree.at(second)) && detail::isCategory(tree.at(first)))
         {
             literalId = second;
+            categoryId = first;
         }
         else
         {
             continue;
         }
 
-        const std::string& text = std::get<std::string>(std::get<LitPayload>(tree.at(literalId).payload).value);
-        const std::optional<int32_t> index = mapping.indexOfString(text);
+        const TypeFull codeType = *tree.at(categoryId).type;
+        const std::string text = std::get<std::string>(std::get<LitPayload>(tree.at(literalId).payload).value);
+        const std::optional<int32_t> code = domains.codeOf(codeType.domain, text);
 
-        if (!index.has_value())
+        if (!code.has_value())
         {
-            // No record holds this string, so the answer is settled for every record: never equal,
-            // and therefore always unequal.
-            const bool answer = call.op == Op::Ne;
-            tree.at(id).payload.emplace<LitPayload>(LitPayload{LiteralValue(answer), TypeFull::createBool()});
-            stranded[literalId] = 1;
-            continue;
+            throw std::runtime_error("veil: \"" + text + "\" is not a category of the domain it is "
+                                     "compared with (" + domains.describe(codeType.domain) + ").");
         }
 
         // Encoded on the literal itself, so a literal reached by two comparisons is resolved once and
@@ -113,28 +104,26 @@ inline void passEncodeText(Tree& tree, const StringMapping& mapping)
         //
         // `emplace` rather than assignment on both: TypeFull holds its members const, which makes it
         // constructible but not assignable.
-        const TypeFull codeType = TypeFull::createCategory(static_cast<int>(mapping.size()));
-        tree.at(literalId).payload.emplace<LitPayload>(LitPayload{LiteralValue(static_cast<int>(*index)), codeType});
+        tree.at(literalId).payload.emplace<LitPayload>(LitPayload{LiteralValue(static_cast<int>(*code)), codeType});
         tree.at(literalId).type.emplace(codeType);
     }
 
-    // NOTHING MAY STILL BE TEXT. A text literal that met no category value, or a character column
-    // that never became a factor, would otherwise reach lowering and be refused there on storage --
-    // a complaint about how veil holds a value, to a user who asked a question about strings.
+    // NOTHING MAY STILL BE TEXT. A text literal that met no category value, or a column of strings
+    // that was never encoded, would otherwise reach lowering and be refused there on storage -- a
+    // complaint about how veil holds a value, to a user who asked a question about strings.
     for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id)
     {
         const Node& node = tree.at(id);
-        if (stranded[id] != 0) { continue; }
         if (!node.type.has_value() || node.type->type != Type::Text) { continue; }
 
         if (isField(node))
         {
             throw std::runtime_error(
                 "veil: column `" + std::get<FieldPayload>(node.payload).name + "` holds text that has "
-                "not been given category levels; a text column must arrive as a factor.");
+                "not been encoded; encode it with `encode()` and a `categorical` or naxp domain.");
         }
         throw std::runtime_error(
-            "veil: a text value can only be compared with a category value, using `==` or `!=`.");
+            "veil: a text value can only be compared with a category value.");
     }
 }
 

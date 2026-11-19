@@ -4,200 +4,195 @@
 #
 # Copyright (c) Tim Gordon
 
-# Tests text handling end to end: a column of strings reaches veil as a factor, the binding merges
-# every factor's levels into ONE numbering for the crossing, and `passEncodeText` resolves each text
-# literal against that numbering before anything reasons about values.
+# Tests category values end to end: an encoded column reaches veil as codes in its domain, the
+# binding reads each domain into the crossing's table, and `passEncodeText` resolves each text literal
+# against the domain of whatever it is compared with.
 #
 # The two halves are tested separately on purpose. `cpp_veil_prepare` shows what the encoding pass did
 # to the tree; `aev()` shows that the answer is right. A tree assertion alone would pass if the codes
-# were consistent but meant the wrong strings.
+# were consistent but meant the wrong categories.
+
+sexes <- categorical(labels = c("female", "male"), name = "sex")
+schemes <- categorical(labels = c("A", "B"))
+bands <- categorical(labels = c("low", "unknown", "mid", "high"), sorted_codes = c(1, 3, 4, 2))
 
 cols <- list(
   birth  = datey::datey(1960),
-  sex    = factor("male"),
+  sex    = encode("male", sexes),
   salary = 30000,
   smoker = TRUE
 )
 
 lit_types <- function(res) res$types[res$kinds == "lit"]
 lit_values <- function(res) res$values[res$kinds == "lit"]
-root_kind <- function(res) res$kinds[[res$root + 1L]]
-root_value <- function(res) res$values[[res$root + 1L]]
+root_type <- function(res) res$types[[res$root + 1L]]
 
 # ---- the encoding pass -----------------------------------------------------
 
-test_that("a text literal compared with a factor becomes a category code", {
+test_that("a text literal compared with an encoded column becomes a category code", {
   res <- cpp_veil_prepare(it_ast(~ .i$sex == "male"), cols)
 
-  # No node is text any more: the literal is a category index, which is what the engine compares.
+  # No node is text any more: the literal is a code, which is what the engine compares.
   expect_false("text" %in% res$types)
   expect_equal(lit_types(res), "category")
 })
 
-# The other direction through the mapping, and the only one the core uses: an index rendered back to
-# the string it stands for. Without it the tree dump would account for `.i$sex == "male"` against a
-# bare `0` whose meaning lives in a table the reader cannot see.
-test_that("an encoded literal is reported as its string, not as its index", {
+# A code rendered back to its label for the tree dump. Without it the dump would account for
+# `.i$sex == "male"` against a bare `2` whose meaning lives in a table the reader cannot see.
+test_that("an encoded literal is reported as its label, not as its code", {
   expect_equal(lit_values(cpp_veil_prepare(it_ast(~ .i$sex == "male"), cols)), "male")
 })
 
-test_that("the reported string follows the string, not the column's own level order", {
-  # "male" is the second level of `sex` and the first of `spouse`, so a literal rendered from either
-  # column's own numbering would disagree with the other. Both report "male".
-  two <- list(
-    birth  = cols$birth,
-    sex    = factor("male", levels = c("female", "male")),
-    spouse = factor("male", levels = c("male", "female"))
-  )
-
-  expect_equal(lit_values(cpp_veil_prepare(it_ast(~ .i$sex == "male"), two)), "male")
-  expect_equal(lit_values(cpp_veil_prepare(it_ast(~ .i$spouse == "male"), two)), "male")
-})
-
-test_that("a text literal naming no level folds the comparison to a constant", {
-  # Not an error: a typo, or a level present in one dataset of a batch and absent from another, is
-  # ordinary. No record can satisfy it, so the answer is settled before the engine runs.
-  eq <- cpp_veil_prepare(it_ast(~ .i$sex == "mail"), cols)
-  expect_equal(root_kind(eq), "lit")
-  expect_equal(root_value(eq), "FALSE")
-
-  ne <- cpp_veil_prepare(it_ast(~ .i$sex != "mail"), cols)
-  expect_equal(root_kind(ne), "lit")
-  expect_equal(root_value(ne), "TRUE")
+test_that("text that names no category is an error, naming the domain", {
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex == "mlae"), cols),
+               "\"mlae\" is not a category of the domain it is compared with \\(categories female, male\\)")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex != "mail"), cols), "is not a category")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex %in% c("male", "femail")), cols), "\"femail\"")
 })
 
 test_that("`%in%` encodes every element of its set", {
-  two <- list(birth = cols$birth, sex = factor(c("male", "female")))
-  res <- cpp_veil_prepare(it_ast(~ .i$sex %in% c("male", "female")), two)
+  res <- cpp_veil_prepare(it_ast(~ .i$sex %in% c("male", "female")), cols)
 
   expect_false("text" %in% res$types)
   expect_equal(lit_types(res), c("category", "category"))
 })
 
-test_that("a `%in%` set of levels that are all absent folds every element away", {
-  res <- cpp_veil_prepare(it_ast(~ .i$sex %in% c("mail", "femail")), cols)
+test_that("an unlabelled domain reads a code written as plain digits", {
+  types <- categorical(60)
+  numbered <- list(birth = cols$birth, type = categorical_encoded(12, types))
 
-  # Each comparison settled on its own, so what is left is `FALSE | FALSE` and no comparison at all.
-  expect_false("EQ" %in% res$labels)
-  expect_equal(res$labels[[res$root + 1L]], "or")
-
-  # The literals the folded comparisons used to read are still in the arena and still text. They are
-  # unreachable -- lowering walks from the roots and the include gates -- so they are left alone
-  # rather than rewritten, since a literal may have another use this pass is not looking at.
-  expect_equal(sum(res$types == "text"), 2L)
+  expect_equal(lit_values(cpp_veil_prepare(it_ast(~ .i$type == "12"), numbered)), "12")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$type == "012"), numbered), "not a category")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$type == "61"), numbered), "not a category")
 })
 
-test_that("a character column is refused, naming the fix", {
-  expect_error(cpp_veil_prepare(it_ast(~ .i$sex == "male"), list(sex = "male")),
-               "must arrive as a factor")
+test_that("an encoded literal written into the expression is a code of its domain", {
+  male <- encode("male", sexes)
+  res <- cpp_veil_prepare(it_ast(~ .i$sex == male), cols)
+
+  expect_equal(lit_types(res), "category")
+  expect_equal(lit_values(res), "male")
+})
+
+# `is.na()` is TRUE for code 0, so the capture refuses an invalid literal as it does any missing
+# constant, before the engine is reached.
+test_that("an invalid literal is refused when it is captured", {
+  missing <- encode(NA, sexes)
+  expect_error(it_ast(~ .i$sex == missing), "is missing")
+})
+
+# ---- text that was never encoded ------------------------------------------
+
+# Validation is lazy: a dataset may carry text it never uses, so an unencoded column is left unread
+# rather than refused, and only an expression that reads it is refused.
+test_that("an unencoded text column is refused only where an expression reads it", {
+  with_text <- c(cols, list(name = "a", code = factor("x")))
+
+  expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$smoker), with_text)), "bool")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$name == "a"), with_text),
+               "column `name` holds text that has not been encoded; encode it with `encode\\(\\)`")
+  expect_error(cpp_veil_prepare(it_ast(~ .i$code == "x"), with_text), "column `code`")
+})
+
+# ---- domains ---------------------------------------------------------------
+
+test_that("categories from different domains do not compare", {
+  two <- c(cols, list(scheme = encode("A", schemes)))
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex == .i$scheme), two), "different domains")
+})
+
+# Domains are equal by content, so two columns encoded with separately built but identical domains
+# are in the same domain and compare.
+test_that("domains equal in content are one domain", {
+  again <- categorical(labels = c("female", "male"), name = "spouse_sex")
+  two <- c(cols, list(spouse = encode("female", again)))
+  expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$sex == .i$spouse), two)), "bool")
 })
 
 # ---- ordering --------------------------------------------------------------
 
-# Categories are unordered, and the refusal has to speak in the terms the user wrote. Someone writing
-# `.i$sex < "male"` wrote strings and has never heard of a category -- it is the name of the encoded
-# form they never see.
-refusal_message <- function(expr) {
-  tryCatch({expr; NA_character_}, error = conditionMessage)
-}
-
-test_that("ordering a text column is refused in the user's own terms", {
-  expect_error(cpp_veil_prepare(it_ast(~ .i$sex < "male"), cols), "cannot order text")
-  expect_error(cpp_veil_prepare(it_ast(~ .i$sex >= "male"), cols), "cannot order text")
-
-  # Reversed, so the refusal follows the operand rather than which side it sits on.
-  expect_error(cpp_veil_prepare(it_ast(~ "male" > .i$sex), cols), "cannot order text")
-
-  # "category" is the name of the encoded form the user never sees, so it must not appear in a
-  # message about an expression they wrote in strings.
-  expect_false(grepl("category", refusal_message(cpp_veil_prepare(it_ast(~ .i$sex < "male"), cols))))
+test_that("an unordered domain cannot be ordered", {
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex < "male"), cols), "cannot order")
+  expect_error(cpp_veil_prepare(it_ast(~ "male" > .i$sex), cols), "cannot order")
+  two <- c(cols, list(scheme = encode("A", schemes)))
+  expect_error(cpp_veil_prepare(it_ast(~ .i$sex < .i$scheme), two), "cannot order")
 })
 
-# Ordering two factor columns has no literal in it at all, so this is the case that the ban on
-# Category rather than on Text is what catches.
-test_that("ordering one text column against another is refused too", {
-  two <- list(birth = cols$birth, sex = factor("male"), scheme = factor("A"))
+test_that("an ordered domain compares by rank, with code 0 lowest", {
+  banded <- list(birth = datey::datey(rep(1960, 5)),
+                 band = encode(c("high", "unknown", NA, "low", "mid"), bands))
 
-  expect_error(cpp_veil_prepare(it_ast(~ .i$sex < .i$scheme), two), "cannot order text")
+  # The order is low < mid < high < unknown, whatever the codes are.
+  expect_identical(cpp_veil_eval(it_ast(~ .i$band < "mid"), banded)$values,
+                   c(FALSE, FALSE, TRUE, TRUE, FALSE))
+  expect_identical(cpp_veil_eval(it_ast(~ .i$band >= "high"), banded)$values,
+                   c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_identical(cpp_veil_eval(it_ast(~ "mid" <= .i$band), banded)$values,
+                   c(TRUE, TRUE, FALSE, FALSE, TRUE))
+})
 
-  equality <- cpp_veil_prepare(it_ast(~ .i$sex == .i$scheme), two)
-  expect_equal(equality$types[[equality$root + 1L]], "bool")
+# The codes of this column, 1 and 2, all lie below mid's code of 3, so folding on code intervals would
+# settle `< "mid"` as true for everyone. By rank "unknown" is above mid, so it must not fold.
+test_that("an ordering is never folded on code intervals", {
+  banded <- list(birth = datey::datey(rep(1960, 2)), band = encode(c("low", "unknown"), bands))
+  expect_identical(cpp_veil_eval(it_ast(~ .i$band < "mid"), banded)$values, c(TRUE, FALSE))
 })
 
 # ---- select ----------------------------------------------------------------
 
-# A select may produce a category, because both branches are then already indices into the shared
-# mapping. It may not choose between written strings: the mapping is built from the columns before
-# any expression is typed, so a string no column holds has no index to be chosen.
-test_that("a select between two text columns is a category", {
-  two <- list(birth = cols$birth, smoker = TRUE, sex = factor("male"), spouse = factor("female"))
+test_that("a select between two columns of one domain is a category", {
+  two <- list(birth = cols$birth, smoker = TRUE, sex = encode("male", sexes),
+              spouse = encode("female", sexes))
   res <- cpp_veil_prepare(it_ast(~ ifelse(.i$smoker, .i$sex, .i$spouse)), two)
 
-  expect_equal(res$types[[res$root + 1L]], "category")
+  expect_equal(root_type(res), "category")
+})
+
+test_that("a select between columns of different domains is refused", {
+  two <- list(birth = cols$birth, smoker = TRUE, sex = encode("male", sexes),
+              scheme = encode("A", schemes))
+  expect_error(cpp_veil_prepare(it_ast(~ ifelse(.i$smoker, .i$sex, .i$scheme)), two),
+               "different domains")
 })
 
 test_that("a select between written strings is refused, pointing at the rewrite", {
   expect_error(cpp_veil_prepare(it_ast(~ ifelse(.i$smoker, "a", "b")), cols),
                "cannot choose between text values")
-
-  # Mixed too, which is the form that reads most naturally and so is the one worth refusing clearly.
   expect_error(cpp_veil_prepare(it_ast(~ ifelse(.i$smoker, .i$sex, "male")), cols),
                "cannot choose between text values")
 })
 
-# ---- the shared numbering --------------------------------------------------
+# ---- code 0 ----------------------------------------------------------------
 
-exp_two_columns <- function(sex, spouse) {
-  exp_data(
-    list(
-      birth     = datey::datey(rep(1950, length(sex))),
-      sex       = sex,
-      spouse    = spouse,
-      E2R_start = datey::datey(rep(2015, length(sex))),
-      E2R_end   = datey::datey(rep(2020, length(sex))),
-      E2R_died  = rep(FALSE, length(sex))
-    ),
-    exp_start = datey::datey(2015),
-    exp_end   = datey::datey(2020)
-  )
-}
+test_that("is.na() finds code 0, and comparisons treat it as an ordinary code", {
+  coded <- list(birth = datey::datey(rep(1960, 3)), sex = encode(c("male", NA, "female"), sexes))
+
+  expect_identical(cpp_veil_eval(it_ast(~ is.na(.i$sex)), coded)$values, c(FALSE, TRUE, FALSE))
+  expect_identical(cpp_veil_eval(it_ast(~ .i$sex == "male"), coded)$values, c(TRUE, FALSE, FALSE))
+  expect_identical(cpp_veil_eval(it_ast(~ .i$sex != "male"), coded)$values, c(FALSE, TRUE, TRUE))
+  expect_identical(cpp_veil_eval(it_ast(~ .i$sex == .i$sex), coded)$values, c(TRUE, TRUE, TRUE))
+})
+
+# The scan counts code 0 as missing, so `is.na()` is not folded to false on a column that holds it
+# and is folded on one that does not.
+test_that("is.na() on a column with no code 0 folds to false", {
+  res <- cpp_veil_fold(it_ast(~ is.na(.i$sex)), cols)
+  expect_equal(res$kinds[[res$root + 1L]], "lit")
+  expect_equal(res$values[[res$root + 1L]], "FALSE")
+})
+
+test_that("a column holding a value outside its domain is refused", {
+  broken <- structure(5L, domain = sexes, class = "categorical_encoded")
+  expect_error(cpp_veil_eval(it_ast(~ .i$sex == "male"), list(birth = cols$birth, sex = broken)),
+               "not a code of its domain")
+})
+
+# ---- end to end over experience data ---------------------------------------
 
 basis <- settings(overdispersion = 1)
 flat <- mortality_const(log_mu = -4)
 
 exposure_of <- function(data, ...) unclass(aev(data, mortality = flat, settings = basis, ...))$E
-
-# THE TEST THE GLOBAL NUMBERING EXISTS FOR. The two columns hold the same strings but number their
-# own levels in opposite orders, so comparing their raw factor codes gets both rows wrong -- and gets
-# them wrong the same way, which is why it would not look like a bug. Only a numbering shared across
-# the crossing makes "male" mean one thing in both columns.
-test_that("two factors with opposite level orders still compare by their strings", {
-  data <- exp_two_columns(
-    sex    = factor(c("male", "female"), levels = c("male", "female")),
-    spouse = factor(c("male", "female"), levels = c("female", "male"))
-  )
-
-  both <- exposure_of(data)
-  matched <- exposure_of(data, weight = .i$sex == .i$spouse)
-
-  expect_equal(matched, both)
-})
-
-test_that("a text literal means the same thing in every column of the crossing", {
-  data <- exp_two_columns(
-    sex    = factor(c("male", "female"), levels = c("male", "female")),
-    spouse = factor(c("female", "male"), levels = c("female", "male"))
-  )
-
-  # Row 1 is a male with a female spouse, row 2 the reverse, so each gate takes exactly one row and
-  # the two together take the lot.
-  by_sex <- exposure_of(data, include = include(.i$sex == "male"))
-  by_spouse <- exposure_of(data, include = include(.i$spouse == "male"))
-
-  expect_equal(by_sex + by_spouse, exposure_of(data))
-})
-
-# ---- end to end over experience data ---------------------------------------
 
 exp_one_column <- function(sex) {
   exp_data(
@@ -213,8 +208,8 @@ exp_one_column <- function(sex) {
   )
 }
 
-test_that("an include on a text column splits the exposure exactly", {
-  data <- exp_one_column(c("male", "female", "male"))
+test_that("an include on an encoded column splits the exposure exactly", {
+  data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
   male <- exposure_of(data, include = include(.i$sex == "male"))
   female <- exposure_of(data, include = include(.i$sex == "female"))
@@ -224,39 +219,38 @@ test_that("an include on a text column splits the exposure exactly", {
   expect_equal(male + female, exposure_of(data))
 })
 
-test_that("`!=` is the complement of `==` over a text column", {
-  data <- exp_one_column(c("male", "female", "male"))
+test_that("`!=` is the complement of `==` over an encoded column", {
+  data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
   expect_equal(exposure_of(data, include = include(.i$sex != "male")),
                exposure_of(data, include = include(.i$sex == "female")))
 })
 
-test_that("a level that no record holds gives an empty result rather than an error", {
-  data <- exp_one_column(c("male", "female", "male"))
-  result <- aev(data, mortality = flat, include = include(.i$sex == "mail"), settings = basis)
+test_that("a category that no record holds gives an empty result rather than an error", {
+  data <- exp_one_column(encode(c("male", "male", "male"), sexes))
+  result <- aev(data, mortality = flat, include = include(.i$sex == "female"), settings = basis)
 
   expect_equal(unclass(result)$A, 0)
   expect_equal(unclass(result)$E, 0)
 })
 
-test_that("`%in%` over every level takes the whole population", {
-  data <- exp_one_column(c("male", "female", "male"))
+test_that("`%in%` over every category takes the whole population", {
+  data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
   expect_equal(exposure_of(data, include = include(.i$sex %in% c("male", "female"))),
                exposure_of(data))
 })
 
-# The select half of the ruling above, run rather than merely typed. Both rows are male and both
-# spouses female, so the select decides the answer on its own: `.i$smoker` picks the member's sex for
-# row 1 and the spouse's for row 2. `.i$smoker` is therefore an exact oracle, and `.i$sex == "male"`
-# -- which takes both rows -- is what the answer must NOT be.
+# The select run rather than merely typed. Both rows are male and both spouses female, so the select
+# decides the answer on its own: `.i$smoker` picks the member's sex for row 1 and the spouse's for
+# row 2. `.i$smoker` is therefore an exact oracle.
 test_that("a category-valued select runs and picks the right column per record", {
   data <- exp_data(
     list(
       birth     = datey::datey(c(1950, 1950)),
       smoker    = c(TRUE, FALSE),
-      sex       = factor(c("male", "male")),
-      spouse    = factor(c("female", "female")),
+      sex       = encode(c("male", "male"), sexes),
+      spouse    = encode(c("female", "female"), sexes),
       E2R_start = datey::datey(rep(2015, 2)),
       E2R_end   = datey::datey(rep(2020, 2)),
       E2R_died  = c(FALSE, FALSE)
@@ -271,57 +265,53 @@ test_that("a category-valued select runs and picks the right column per record",
   expect_lt(chosen, exposure_of(data, weight = .i$sex == "male"))
 })
 
-test_that("a text comparison works as a weight as well as a gate", {
-  data <- exp_one_column(c("male", "female", "male"))
+test_that("a category comparison works as a weight as well as a gate", {
+  data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
   expect_equal(exposure_of(data, weight = .i$sex == "male"),
                exposure_of(data, include = include(.i$sex == "male")))
 })
 
-# ---- missing values --------------------------------------------------------
+# An invalid value is neither male nor female, so it falls in neither group, and `is.na()` picks it
+# out. A user who wants unknowns as a group declares a category for them and maps to it.
+test_that("an invalid value is in no category's group, and is.na() finds it", {
+  data <- exp_one_column(encode(c("male", NA, "male"), sexes))
 
-# A CATEGORY HAS NO MISSING VALUE. Its storage is `int`, which carries no platform-independent NA --
-# R's NA_INTEGER is INT_MIN, which no other platform repeats, and a sentinel invented inside veil
-# would be no more portable for being ours. Only double, datey and durationy have a missing state,
-# and they have it because their own representations provide one.
-#
-# So an NA factor is refused where it is read, beside the identical refusal for a logical, and the
-# dataset says "unknown" with a level of its own instead.
+  male <- exposure_of(data, include = include(.i$sex == "male"))
+  female <- exposure_of(data, include = include(.i$sex == "female"))
+  invalid <- exposure_of(data, include = include(is.na(.i$sex)))
 
-test_that("a factor column carrying an NA is refused", {
-  data <- exp_one_column(c("male", NA, "male"))
-
-  expect_error(exposure_of(data, include = include(.i$sex == "male")),
-               "must not contain NA")
+  expect_equal(female, 0)
+  expect_gt(invalid, 0)
+  expect_equal(male + invalid, exposure_of(data))
 })
 
-test_that("the refusal names the fix", {
-  data <- exp_one_column(c("male", NA, "male"))
+test_that("an unencoded text column does not stop a calculation that does not read it", {
+  data <- exp_one_column(c("male", "female", "male"))
 
-  expect_error(exposure_of(data, include = include(.i$sex == "male")), "addNA")
+  expect_gt(exposure_of(data), 0)
+  expect_error(exposure_of(data, include = include(.i$sex == "male")), "has not been encoded")
 })
 
-# THE REFUSAL IS EAGER, NOT LAZY, and deliberately recorded here because it is the surprising half.
-# `prepareColumns` reads every column of the dataset, so an NA in a factor stops a calculation that
-# never mentions that column. Identical to the missing-logical refusal beside it, which behaves the
-# same way for the same reason -- this is a property of when columns are READ, not of this rule.
-#
-# `exp_data()` itself still accepts the NA; the complaint comes from the engine.
-test_that("an NA factor stops even a calculation that does not reference it", {
-  data <- exp_one_column(c("male", NA, "male"))
+# ---- naxp ------------------------------------------------------------------
 
-  expect_no_error(exp_one_column(c("male", NA, "male")))
-  expect_error(exposure_of(data), "must not contain NA")
+test_that("a naxp literal is encoded by the naxp package, and text it rejects is an error", {
+  skip_if_not_installed("naxp")
+  postcode <- test_naxp("\\9\\9\\9\\9 \\A\\A")
+  coded <- list(birth = datey::datey(rep(1960, 3)),
+                postcode = encode(c("1234AB", NA, "9999ZZ"), postcode))
+
+  expect_identical(cpp_veil_eval(it_ast(~ .i$postcode == "1234AB"), coded)$values,
+                   c(TRUE, FALSE, FALSE))
+  expect_identical(cpp_veil_eval(it_ast(~ is.na(.i$postcode)), coded)$values, c(FALSE, TRUE, FALSE))
+  expect_error(cpp_veil_eval(it_ast(~ .i$postcode == "garbage"), coded),
+               "\"garbage\" is not a category of the domain it is compared with \\(the naxp")
 })
 
-test_that("an explicit level is the way to carry an unknown", {
-  known <- exp_one_column(c("male", "unknown", "male"))
-
-  male <- exposure_of(known, include = include(.i$sex == "male"))
-  unknown <- exposure_of(known, include = include(.i$sex == "unknown"))
-
-  # The unknown group is a group like any other: it has exposure, it can be gated on, and it adds
-  # back into the total rather than quietly disappearing from it.
-  expect_gt(unknown, 0)
-  expect_equal(male + unknown, exposure_of(known))
+test_that("a naxp whose codes do not fit 32 bits is refused", {
+  skip_if_not_installed("naxp")
+  wide <- test_naxp("\\A\\A\\A\\A\\A\\A\\A\\A")
+  skip_if(naxp::naxp_max_encoded_value(wide) <= .Machine$integer.max)
+  coded <- list(birth = cols$birth, code = test_naxp_encoded(1, wide))
+  expect_error(cpp_veil_eval(it_ast(~ is.na(.i$code)), coded), "fits in 2\\^31 - 1")
 })

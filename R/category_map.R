@@ -476,6 +476,32 @@ compose_maps <- function(f, g, name = NULL) {
   )
 }
 
+# ---- projecting a struct onto one field -----------------------------------------
+
+# The map onto one field of a struct-valued map: same source and keys, that
+# field's values and undefined. This is what `coords(.i$postcode)$easting`
+# becomes when it is captured, so the engine never carries a struct. Named
+# `coords$easting` so that a printed expression still says where it came from.
+project_map_field <- function(map, field) {
+  values <- map_values(map)
+  if (!is.data.frame(values)) {
+    stop("`$` and `[[` apply to a map only where its values are a struct.", call. = FALSE)
+  }
+  if (!field %in% names(values)) {
+    stop("This map has no field `", field, "`; its fields are ",
+         paste0("`", names(values), "`", collapse = ", "), ".", call. = FALSE)
+  }
+  undefined <- map_undefined(map)
+  new_category_map(
+    source = map_source(map),
+    keys = map_keys(map),
+    values = values[[field]],
+    undefined = if (!is.null(undefined)) undefined[[field]],
+    value_type = column_value_type(values[[field]], paste0("Field `", field, "`")),
+    name = paste0(name(map) %||% "<category_map>", "$", field)
+  )
+}
+
 # ---- printing -------------------------------------------------------------------
 
 #' @export

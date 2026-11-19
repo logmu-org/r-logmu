@@ -97,6 +97,10 @@ enum class Op : uint16_t
     Integrate,
     DiedValue,
 
+    // A category map applied to a code: `oac(.i$postcode)`. The map is a compile-time parameter, like
+    // a mortality table, and the code a per-individual operand.
+    MapLookup,
+
     Count_
 };
 
@@ -109,6 +113,7 @@ enum class OpCategory : uint8_t
     Conversion,
     TimeVector,
     Finalise,
+    Lookup,
 };
 
 // How the result type is derived from the argument types.
@@ -119,6 +124,7 @@ enum class ResultRule : uint8_t
     AlwaysDouble,
     AlwaysBool,
     AlwaysVector,   // A `double` time vector
+    FromMap,        // Whatever the map's values are: double, bool or a category
 };
 
 // WHICH TYPES AN OP ACCEPTS IS NOT RECORDED HERE. It was, as an `OpDomain` bitmask, and nothing ever
@@ -207,6 +213,8 @@ constexpr std::array<OpInfo, static_cast<size_t>(Op::Count_)> opTable = {{
 
     {Op::Integrate,   "integrate",   1, OpCategory::Finalise,   ResultRule::AlwaysDouble, false, true},
     {Op::DiedValue,   "died_value",  1, OpCategory::Finalise,   ResultRule::AlwaysDouble, false, true},
+
+    {Op::MapLookup,   "map_lookup",  2, OpCategory::Lookup,     ResultRule::FromMap,      false, true},
 }};
 
 // The table is indexed by the enumerator, so every row must sit at its own index. Adding an op
