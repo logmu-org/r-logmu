@@ -513,11 +513,12 @@ fit_call_labels <- function(test_expr, test_name, include_expr, include, weight_
 }
 
 # THE SIGN IS `\u00b1` WHERE THE SESSION CAN SHOW IT, and `+/-` where it cannot.
-# The escape keeps this file ASCII, which CRAN checks for; the fallback is the
-# `cli` convention, keyed on `l10n_info()` rather than on the platform, because
-# a C-locale check box on any platform would otherwise print a mojibake sign.
+# The escape keeps this file ASCII, which CRAN checks for. The stand-in and the
+# test of what the session can show are `display_text()`'s, which keys on
+# `l10n_info()` rather than on the platform, because a C-locale check box on
+# any platform would otherwise print a mojibake sign.
 plus_minus <- function() {
-  if (isTRUE(l10n_info()[["UTF-8"]])) "\u00b1" else "+/-"
+  display_text("\u00b1")
 }
 
 # The arguments a fit or a comparison was run with, kept on the object as the

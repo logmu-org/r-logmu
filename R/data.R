@@ -101,7 +101,13 @@ as_at <- function(x) {
 #' Create a experience or valuation data from a list of columns, a `data.frame` or
 #' `tibble` (or similar).
 #'
-#' The columns must be atomic, the same length and uniquely named.
+#' The columns must be atomic, the same length and uniquely named. A column
+#' name follows the rule for every name in **logmu** (see [name()]): it may hold
+#' any characters, such as a full stop, a space or non-English letters, but it
+#' has no leading, trailing or consecutive spaces and no control or invisible
+#' character. It may not begin with a full stop: those names are reserved.
+#' A column whose name is not a plain R name is read with
+#' backticks, as in `` .i$`pension amount` ``.
 #'
 #' There *must* be a `birth` date column.
 #'
@@ -327,7 +333,7 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
 
   index_first_duplicate <- anyDuplicated(col_names)
   if(index_first_duplicate > 0L)
-    stop("Duplicate column name `", names[index_first_duplicate], "`", call. = FALSE)
+    stop("Duplicate column name `", col_names[index_first_duplicate], "`", call. = FALSE)
 
   seen_birth <- FALSE
   seen_E2R_start <- FALSE
@@ -345,8 +351,13 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
     col_name <- col_names[i]
     if (is.null(col_name) || is.na(col_name) || col_name == "")
       stop("Missing name for column ", i, ".", call. = FALSE)
-    if (grepl(".", col_name, fixed = TRUE))
-      stop("`", col_name, "` cannot be used as a column name because it contains a full stop ('.').", call. = FALSE)
+    if (!is_valid_name(col_name))
+      stop("Column ", i, " (", encodeString(col_name, quote = "\""), ") cannot be used as a column name: a column name must be ",
+           valid_name_rule, ".", call. = FALSE)
+    # A reserved-name rule, not part of the label rule: the pronouns `.i`,
+    # `.t`, `.b` and `.x` and the settings of `batch()` are dotted names.
+    if (startsWith(col_name, "."))
+      stop("`", col_name, "` cannot be used as a column name: names beginning with a full stop are reserved.", call. = FALSE)
 
     if (col_name == "birth") seen_birth <- TRUE
     else if (col_name == "E2R_start") seen_E2R_start <- TRUE

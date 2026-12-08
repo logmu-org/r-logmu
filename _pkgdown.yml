@@ -137,6 +137,10 @@ reference:
 - title: Naming objects
   contents:
   - name
+- title: The library
+  contents:
+  - lib
+  - register_lib
 - title: A/E analysis
   contents:
   - aev

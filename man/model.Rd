@@ -23,7 +23,7 @@ coefficients belong to the fit; nothing here names or supplies one.}
 
 \item{name}{An optional name for this model: a single string that is not
 blank, has no leading, trailing or consecutive spaces, and holds no
-control character such as a tab.}
+control or invisible character such as a tab.}
 
 \item{x}{An object.}
 

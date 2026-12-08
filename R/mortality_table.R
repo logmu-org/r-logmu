@@ -214,7 +214,7 @@ new_mortality_table <- function(log_mu, x_start, t_start, terminal_age, name) {
 #' @noRd
 print.mortality_table <- function(x, ...) {
   cat(sprintf("<mortality_table%s> %d ages from %s, %d years from %s\n",
-              if (is.null(name(x))) "" else paste0(": ", name(x)),
+              if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
               nrow(x), format(attr(x, "x_start", exact = TRUE)),
               ncol(x), format(attr(x, "t_start", exact = TRUE))))
   invisible(x)

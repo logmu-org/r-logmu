@@ -16,6 +16,10 @@ cpp_table_log_mu_series <- function(log_mu_matrix, x0_clicks, t0_clicks, b_click
   .Call(`_logmu_cpp_table_log_mu_series`, log_mu_matrix, x0_clicks, t0_clicks, b_clicks, t_clicks)
 }
 
+cpp_number_text <- function(x, use_true_minus) {
+  .Call(`_logmu_cpp_number_text`, x, use_true_minus)
+}
+
 cpp_deviance_residual <- function(A, E, V) {
   .Call(`_logmu_cpp_deviance_residual`, A, E, V)
 }

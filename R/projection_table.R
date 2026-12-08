@@ -149,7 +149,7 @@ projection_like <- function(table, log_factor, class) {
 print.projection_table <- function(x, ...) {
   cat(sprintf("<%s%s> %d ages from %s, %d years from %s\n",
               class(x)[[1L]],
-              if (is.null(name(x))) "" else paste0(": ", name(x)),
+              if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
               nrow(x), format(attr(x, "x_start", exact = TRUE)),
               ncol(x), format(attr(x, "t_start", exact = TRUE))))
   invisible(x)

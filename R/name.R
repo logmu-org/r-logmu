@@ -37,8 +37,9 @@
 #' # What a name may be
 #'
 #' A name is a single string that is not blank, has no leading, trailing or
-#' consecutive spaces, and holds no control character such as a tab or a
-#' newline. The rule is the same for every name in the package, whether you
+#' consecutive spaces, and holds no control or invisible character, such as a
+#' tab, a newline, a no-break space or a zero-width space. Any other
+#' character is allowed, in any script. The rule is the same for every name in the package, whether you
 #' wrote it or **logmu** generated it: `[60, 70)`, `>= 70` and `a+b` are all
 #' names it makes for itself, and they follow the rule too.
 #'

@@ -45,8 +45,8 @@ is their domain. \code{values} gives the value for each key, in the same order.
 It may be a logical, integer or double vector, a \code{naxp_encoded} or
 \code{categorical_encoded} vector, or a data frame of those to give a struct of
 named fields. Logical and integer values may not be \code{NA}. Field names must
-start with a letter and use only ASCII letters, digits and underscores; they
-are case-sensitive.
+start with a letter, use only ASCII letters, digits and underscores, and
+have no consecutive or trailing underscores; they are case-sensitive.
 
 \code{undefined} is the value for code 0, which is invalid, and for every key the
 map does not list. Code 0 is never itself a key. Its default depends on the

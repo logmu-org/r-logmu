@@ -241,7 +241,7 @@ domain_label <- function(domain) {
 print.categorical <- function(x, ...) {
   cat(sprintf(
     "<categorical%s> %d %s, %s\n",
-    if (is.null(name(x))) "" else paste0(": ", name(x)),
+    if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
     x$size,
     if (x$size == 1L) "category" else "categories",
     if (is_ordered_domain(x)) "ordered" else "unordered"

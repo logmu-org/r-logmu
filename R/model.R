@@ -44,7 +44,7 @@ model_class <- "model"
 #'   coefficients belong to the fit; nothing here names or supplies one.
 #' @param name An optional name for this model: a single string that is not
 #'   blank, has no leading, trailing or consecutive spaces, and holds no
-#'   control character such as a tab.
+#'   control or invisible character such as a tab.
 #' @param x An object.
 #' @param ... Ignored.
 #' @returns
@@ -120,7 +120,7 @@ print.model <- function(x, ...) {
   cat(sprintf("<model: %d term%s%s>\n",
               length(x$covariates), if (length(x$covariates) == 1L) "" else "s",
               if (is_disjoint(x$covariates)) ", disjoint" else ""))
-  if (!is.null(name(x))) cat(sprintf("  name:      %s\n", name(x)))
+  if (!is.null(name(x))) cat(sprintf("  name:      %s\n", display_text(name(x))))
   cat(sprintf("  reference: %s\n", it_deparse(x$ref_mortality)))
   labels <- model_term_labels(x)
   for (i in seq_along(labels)) {

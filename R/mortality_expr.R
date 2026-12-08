@@ -60,7 +60,7 @@ new_mortality_expr <- function(ast) {
 #' @noRd
 print.mortality_expr <- function(x, ...) {
   cat(sprintf("<mortality_expr%s> %s\n",
-              if (is.null(name(x))) "" else paste0(": ", name(x)),
+              if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
               it_deparse(x$ast)))
   invisible(x)
 }

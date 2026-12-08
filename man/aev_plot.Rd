@@ -169,6 +169,23 @@ The notes are the plot's caption, so \code{+ ggplot2::labs(caption = ...)} added
 afterwards replaces them, as it would any caption.
 }
 
+\section{Characters a device cannot draw}{
+
+Names, titles and notes are drawn as they are written. The
+\code{\link[grDevices:pdf]{grDevices::pdf()}} and \code{\link[grDevices:postscript]{grDevices::postscript()}} devices use fonts that hold
+only a few hundred characters, and they can draw a character they lack as a
+different one without a warning: a less-than-or-equal sign may come out as
+an equals sign, for example. Text in a script such as Chinese is not drawn
+at all. To write a PDF with every character intact, use
+\code{grDevices::cairo_pdf()}:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{ggplot2::ggsave("chart.pdf", autoplot(aev), device = grDevices::cairo_pdf)
+}\if{html}{\out{</div>}}
+
+The \code{grDevices::svg()} and \code{\link[grDevices:png]{grDevices::png()}} devices also draw every
+character.
+}
+
 \section{The A/E axis}{
 
 \code{log_range} and \code{log_step} are in \eqn{\log(A/E)}, because that is the space

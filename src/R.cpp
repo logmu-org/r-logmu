@@ -10,6 +10,7 @@
 #include "vec_ops/vec_ops.hpp"
 #include "mortality/convert_m_to_mu.hpp"
 #include "mortality/lookup_log_mu.hpp"
+#include "number_text/NumberText.hpp"
 
 [[cpp11::register]]
 bool cpp_all_finite(cpp11::doubles x)
@@ -135,4 +136,24 @@ cpp11::doubles cpp_table_log_mu_series(
   tier::table_log_mu_SV_V(n, table, b_clicks, INTEGER(t_clicks), REAL(result));
 
   return result;
+}
+
+[[cpp11::register]]
+// Each double as text in logmu's platform-independent layout: the shortest
+// digits that identify it, a full stop as the decimal mark and, unless
+// `use_true_minus` is false, U+2212 for every minus sign. The text is UTF-8.
+// The work is done by `number_text::formatNumber()`, which knows nothing of R.
+cpp11::strings cpp_number_text(cpp11::doubles x, bool use_true_minus)
+{
+	const R_xlen_t n = x.size();
+	cpp11::writable::strings result(n);
+
+	for (R_xlen_t i = 0; i < n; ++i)
+	{
+		const double value = x[i];
+		if (!std::isfinite(value)) { cpp11::stop("`x` must be finite."); }
+		result[i] = cpp11::r_string(number_text::formatNumber(value, use_true_minus));
+	}
+
+	return result;
 }

@@ -525,7 +525,7 @@ print.include <- function(x, ...) {
   if (is.null(name(x))) {
     cat("<include>\n")
   } else {
-    cat("<include: ", group_name(x), " ", name(x), ">\n", sep = "")
+    cat("<include: ", display_text(group_name(x)), " ", display_text(name(x)), ">\n", sep = "")
   }
   for (term in x$terms) cat("  ", format_include_term(term), "\n", sep = "")
   invisible(x)

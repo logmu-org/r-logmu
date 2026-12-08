@@ -107,7 +107,7 @@ ensure_is_base_table <- function(x) {
 #' @noRd
 print.base_table <- function(x, ...) {
   cat(sprintf("<base_table%s> %d ages from %s, as at %s\n",
-              if (is.null(name(x))) "" else paste0(": ", name(x)),
+              if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
               length(x), format(attr(x, "x_start", exact = TRUE)),
               format(attr(x, "as_at", exact = TRUE))))
   invisible(x)

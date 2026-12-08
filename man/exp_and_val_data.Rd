@@ -41,7 +41,13 @@ An \code{exp_data} or \code{val_data}.
 Create a experience or valuation data from a list of columns, a \code{data.frame} or
 \code{tibble} (or similar).
 
-The columns must be atomic, the same length and uniquely named.
+The columns must be atomic, the same length and uniquely named. A column
+name follows the rule for every name in \strong{logmu} (see \code{\link[=name]{name()}}): it may hold
+any characters, such as a full stop, a space or non-English letters, but it
+has no leading, trailing or consecutive spaces and no control or invisible
+character. It may not begin with a full stop: those names are reserved.
+A column whose name is not a plain R name is read with
+backticks, as in \code{.i$`pension amount`}.
 
 There \emph{must} be a \code{birth} date column.
 

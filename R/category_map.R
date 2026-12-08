@@ -47,9 +47,9 @@
 
 category_map_class <- c("category_map", "function")
 
-# Struct field names work directly as names in R, Python and C#. They are
-# compared case-sensitively.
-struct_field_pattern <- "^[A-Za-z][A-Za-z0-9_]*$"
+# Struct field names are identifiers (`is_valid_identifier()` in `naming.R`),
+# so they work directly as names in R, Python and C#. They are compared
+# case-sensitively.
 
 #' Maps from naxps and categoricals
 #'
@@ -64,8 +64,8 @@ struct_field_pattern <- "^[A-Za-z][A-Za-z0-9_]*$"
 #' It may be a logical, integer or double vector, a `naxp_encoded` or
 #' `categorical_encoded` vector, or a data frame of those to give a struct of
 #' named fields. Logical and integer values may not be `NA`. Field names must
-#' start with a letter and use only ASCII letters, digits and underscores; they
-#' are case-sensitive.
+#' start with a letter, use only ASCII letters, digits and underscores, and
+#' have no consecutive or trailing underscores; they are case-sensitive.
 #'
 #' `undefined` is the value for code 0, which is invalid, and for every key the
 #' map does not list. Code 0 is never itself a key. Its default depends on the
@@ -260,10 +260,10 @@ ensure_struct_fields <- function(values) {
   if (length(fields) == 0L) {
     stop("A struct of values must have at least one field.", call. = FALSE)
   }
-  bad <- fields[!grepl(struct_field_pattern, fields)]
+  bad <- fields[!vapply(fields, is_valid_identifier, logical(1L), USE.NAMES = FALSE)]
   if (length(bad) > 0L) {
-    stop("Field names must start with a letter and use only ASCII letters, digits and ",
-         "underscores; got ", paste0("\"", bad, "\"", collapse = ", "), ".", call. = FALSE)
+    stop("Field names must ", valid_identifier_rule, "; got ",
+         paste0("\"", bad, "\"", collapse = ", "), ".", call. = FALSE)
   }
   repeated <- unique(fields[duplicated(fields)])
   if (length(repeated) > 0L) {
@@ -512,7 +512,7 @@ print.category_map <- function(x, ...) {
   count <- if (naxp_source) length(map_keys(x)) else source$size
   cat(sprintf(
     "<category_map%s> %d %s from %s to %s\n",
-    if (is.null(name(x))) "" else paste0(": ", name(x)),
+    if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
     count,
     if (naxp_source) {
       if (count == 1L) "key" else "keys"

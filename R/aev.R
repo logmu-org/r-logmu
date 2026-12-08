@@ -408,7 +408,7 @@ format.aev <- function(x, ...) {
   log_A_over_E_95pc <- x[["log_A_over_E_95pc"]]
   deviance_residual <- x[["deviance_residual"]]
   result <- sprintf("A/E = %.1f%% \u00B1%.1f%% (dev resid = %f)", A_over_E * 100, log_A_over_E_95pc * 100, deviance_residual)
-  gsub("-", "\u2212", result, fixed = TRUE)
+  display_text(gsub("-", "\u2212", result, fixed = TRUE))
 }
 
 #### Coercion to a data frame ####

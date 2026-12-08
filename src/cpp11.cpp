@@ -33,6 +33,13 @@ extern "C" SEXP _logmu_cpp_table_log_mu_series(SEXP log_mu_matrix, SEXP x0_click
     return cpp11::as_sexp(cpp_table_log_mu_series(cpp11::as_cpp<cpp11::decay_t<cpp11::doubles>>(log_mu_matrix), cpp11::as_cpp<cpp11::decay_t<int>>(x0_clicks), cpp11::as_cpp<cpp11::decay_t<int>>(t0_clicks), cpp11::as_cpp<cpp11::decay_t<int>>(b_clicks), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(t_clicks)));
   END_CPP11
 }
+// R.cpp
+                                                                                                                                                                                                                                                                                                                  cpp11::strings cpp_number_text(cpp11::doubles x, bool use_true_minus);
+extern "C" SEXP _logmu_cpp_number_text(SEXP x, SEXP use_true_minus) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_number_text(cpp11::as_cpp<cpp11::decay_t<cpp11::doubles>>(x), cpp11::as_cpp<cpp11::decay_t<bool>>(use_true_minus)));
+  END_CPP11
+}
 // aev.cpp
 cpp11::doubles cpp_deviance_residual(cpp11::doubles A, cpp11::doubles E, cpp11::doubles V);
 extern "C" SEXP _logmu_cpp_deviance_residual(SEXP A, SEXP E, SEXP V) {
@@ -315,6 +322,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_logmu_cpp_build_optimised",        (DL_FUNC) &_logmu_cpp_build_optimised,         0},
     {"_logmu_cpp_deviance_residual",      (DL_FUNC) &_logmu_cpp_deviance_residual,       3},
     {"_logmu_cpp_matrix_q_to_log_mu",     (DL_FUNC) &_logmu_cpp_matrix_q_to_log_mu,      1},
+    {"_logmu_cpp_number_text",            (DL_FUNC) &_logmu_cpp_number_text,             2},
     {"_logmu_cpp_slow_lookup_log_mu",     (DL_FUNC) &_logmu_cpp_slow_lookup_log_mu,      5},
     {"_logmu_cpp_table_log_mu_series",    (DL_FUNC) &_logmu_cpp_table_log_mu_series,     5},
     {"_logmu_cpp_validate_aev",           (DL_FUNC) &_logmu_cpp_validate_aev,            3},

@@ -67,7 +67,7 @@ mortality_const <- function(q = NULL, mu = NULL, log_mu = NULL, name = NULL) {
 #' @noRd
 print.mortality_const <- function(x, ...) {
   cat(sprintf("<mortality_const%s> log mu %s, mu %s\n",
-              if (is.null(name(x))) "" else paste0(": ", name(x)),
+              if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
               format(unclass(x), digits = 5L), format(exp(unclass(x)), digits = 5L)))
   invisible(x)
 }

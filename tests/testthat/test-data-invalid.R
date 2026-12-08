@@ -252,3 +252,11 @@ test_that("invalid exp_data and val_data", {
   expect_error(val_data(val_cols_special_name_off_case.t,   as_at = t_2025))
   expect_error(val_data(val_cols_special_name_off_case.Age, as_at = t_2025))
 })
+
+test_that("a repeated column name is refused and the message names it", {
+  columns <- list(birth = datey::datey(c(1940, 1950)), pension = c(1, 2), sex = c("M", "F"), pension = c(3, 4))
+  expect_error(
+    process_data_columns(columns, is_exp = FALSE, new_col_name = NULL),
+    "Duplicate column name `pension`", fixed = TRUE
+  )
+})
