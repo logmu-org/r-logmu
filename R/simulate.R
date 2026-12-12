@@ -70,7 +70,10 @@
 #' @param seed Passed to `set.seed()` first when not `NULL`.
 #' @param lives The population. See *The population*.
 #' @param exp_start,exp_end The experience period, as `datey`s or years.
-#' @param time_scale The step of the hazard grid, as in [settings()].
+#' @param time_scale,time_scale_override The step of the hazard grid, as in
+#'   [settings()]: `time_scale` is the coarsest allowed, and is refined to the
+#'   scale `object` declares, while `time_scale_override` is the step itself.
+#'   Give one or the other.
 #' @param ... Ignored.
 #' @returns An [exp_data()], or a list of `nsim` of them.
 #' @examples
@@ -105,6 +108,7 @@ simulate.mortality <- function(object,
                                exp_start,
                                exp_end,
                                time_scale = default_time_scale,
+                               time_scale_override = NULL,
                                ...) {
 
   ensure_is_mortality(object)
@@ -118,7 +122,13 @@ simulate.mortality <- function(object,
   if (!is.null(seed)) set.seed(seed)
 
   population <- simulate_population(lives, exp_start, exp_end)
-  clicks <- time_scale_clicks(time_scale)
+  # `missing()` because `time_scale` has a default, as in `settings()`.
+  step <- step_choice(if (missing(time_scale)) NULL else time_scale,
+                      time_scale_override) %||%
+    list(clicks = time_scale_clicks(time_scale), exact = FALSE)
+  clicks <- refine_step(
+    list(time_scale_clicks = step$clicks, time_scale_exact = step$exact),
+    object)$time_scale_clicks
 
   draws <- lapply(seq_len(nsim), function(draw) {
     simulate_one(object, population, clicks)

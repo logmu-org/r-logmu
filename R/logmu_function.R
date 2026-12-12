@@ -46,12 +46,15 @@ stop_logmu_immutable <- function() {
 
 # ---- operators -------------------------------------------------------------
 #
-# A single `Ops` method for the whole family, switching on the operator. Two
+# A single `Ops` method for the whole family, switching on the operator. Three
 # operators have an object-level meaning and no others do:
 #
 #   `&`  intersects two subsets (includes and/or indicators) into one;
 #   `*`  distributes a scalar function over a `covariates` list, or crosses two
-#        of them -- and ONLY where one side is a `covariates`.
+#        of them -- and ONLY where one side is a `covariates`;
+#   `+`  adds a `variation` to a `mortality`, giving a mortality, or to another
+#        `variation`, giving a variation -- and ONLY where one side is a
+#        `variation`. `mortality + mortality` is not a sum that means anything.
 #
 # Logical `|`/`!` have no object-level meaning, and neither does `*` between two
 # plain variables: those are ordinary R operators used *inside* a pronoun
@@ -73,6 +76,10 @@ Ops.logmu_function <- function(e1, e2) {
   if (identical(.Generic, "*") && (is_covariates(e1) || is_covariates(e2))) {
     return(covariates_multiply(e1, e2))
   }
+  if (identical(.Generic, "+") && nargs() == 2L &&
+      (is_variation(e1) || is_variation(e2))) {
+    return(variation_add(e1, e2))
+  }
   stop(sprintf("Operator `%s` is not defined for logmu function objects.", .Generic),
        call. = FALSE)
 }
@@ -83,7 +90,7 @@ Ops.logmu_function <- function(e1, e2) {
 #'
 #' @description
 #' Tests whether `x` is any **logmu** function object -- a `mortality`,
-#' `variable`, `static_variable`, `include` or `indicator`.
+#' `variation`, `variable`, `static_variable`, `include` or `indicator`.
 #'
 #' @param x Object to test.
 #' @returns A scalar `logical`.

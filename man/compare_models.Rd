@@ -21,6 +21,7 @@ compare_models(
   settings = NULL,
   overdispersion = NULL,
   time_scale = NULL,
+  time_scale_override = NULL,
   L_tolerance = default_L_tolerance,
   armijo = default_armijo,
   max_iterations = default_max_iterations,
@@ -61,10 +62,17 @@ once, for every candidate. See \code{\link[=fit]{fit()}}.}
 of a \code{test_mortality} rather than as well as one.}
 
 \item{settings}{A \code{\link[=settings]{settings()}} object carrying \code{overdispersion} and
-\code{time_scale}.}
+\code{time_scale} or \code{time_scale_override}.}
 
-\item{overdispersion, time_scale}{Given directly, these override the
-\code{settings}.}
+\item{overdispersion}{Given directly, this replaces the one in \code{settings}.}
+
+\item{time_scale, time_scale_override}{The integration interval: \code{time_scale}
+is the coarsest allowed, and is refined to the scale the run needs, while
+\code{time_scale_override} is the interval itself. Give one or the other. Given
+directly, either replaces whichever \code{settings} holds. Every candidate is
+fitted at one interval, the finest needed by any candidate, by the weights
+or by the test mortality, so that their \eqn{L_{\mathrm{P}}} values come
+from one integration grid. See \code{\link[=settings]{settings()}}.}
 
 \item{L_tolerance}{The convergence tolerance, as a gain in \eqn{L}.}
 
@@ -87,6 +95,8 @@ is abandoned.}
 ranking, best first, with columns \code{L_P}, \code{L}, \code{p}, \code{k} and \code{status}), \code{fits} (the \code{fit} of each candidate,
 in the same order, \code{NULL} where one failed), \code{failures} (the diagnosis of each
 failure, named, empty where there were none), \code{Z}, \code{overdispersion},
+\code{time_scale} (the integration interval every candidate was fitted at, as a
+\code{durationy}),
 \code{population} (the population and test-mortality numbers the header reports),
 \code{arguments} (what the comparison was run with, for \code{\link[=diagnose]{diagnose()}})
 and \code{labels} (what was written for the include, the weight and the test

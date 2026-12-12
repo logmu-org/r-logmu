@@ -50,8 +50,9 @@ diagnosis_class <- "diagnosis"
 #' @param include The population. Defaults to the one the fit was run over.
 #' @param weight,val_relevance,val_distance Pronoun expressions, as in [aev()].
 #'   Each defaults to what the fit was run with; give `NULL` to run without.
-#' @param settings,overdispersion,time_scale As in [aev()]. Each defaults to the
-#'   fit's own.
+#' @param settings,overdispersion,time_scale,time_scale_override As in
+#'   [aev()]. The overdispersion defaults to the fit's own, and the integration
+#'   interval to the one the fit used.
 #' @param threads The number of worker threads.
 #' @param ... For `plot()`, passed to [autoplot.aev()] for every chart, except
 #'   `title` and `subtitle`, which name the candidate and the breakdown.
@@ -105,6 +106,7 @@ diagnose <- function(exp_data,
                      settings = NULL,
                      overdispersion = NULL,
                      time_scale = NULL,
+                     time_scale_override = NULL,
                      threads = cpp_veil_default_threads()) {
 
   ensure_is_exp_data(exp_data)
@@ -131,8 +133,10 @@ diagnose <- function(exp_data,
                    else it_short_deparse(substitute(include))
   if (include_absent) include <- defaults$include
 
-  resolved <- diagnose_settings(settings, overdispersion, time_scale, x$overdispersion,
-                                defaults$time_scale_clicks)
+  resolved <- diagnose_settings(settings, overdispersion, time_scale, time_scale_override,
+                                x$overdispersion, defaults$time_scale_clicks)
+  resolved <- refine_step(resolved, lapply(unname(fits), function(fit) fit$mortality),
+                          weight_ast, relevance_ast, distance_ast)
 
   breakdowns <- diagnose_breakdowns(breakdown, substitute(breakdown))
 
@@ -205,21 +209,22 @@ diagnose_fits <- function(x) {
 # `resolve_settings()` with the fit's own values as the last resort: the call
 # wins, then a `settings`, then what the fit was run with. `overdispersion` is
 # never absent here, because a fit cannot exist without one.
-diagnose_settings <- function(settings, overdispersion, time_scale,
+#
+# THE FIT'S OWN STEP IS EXACT. It is the step the fit actually used, already
+# refined to what its objects declare, so the diagnostics of a fit run under a
+# `time_scale_override` are integrated as the fit was.
+diagnose_settings <- function(settings, overdispersion, time_scale, time_scale_override,
                               fit_overdispersion, fit_clicks) {
   if (!is.null(settings)) ensure_is_settings(settings)
 
   overdispersion <- overdispersion %||% settings$overdispersion %||% fit_overdispersion
 
-  clicks <- if (!is.null(time_scale)) {
-    time_scale_clicks(time_scale)
-  } else if (!is.null(settings)) {
-    settings$time_scale_clicks
-  } else {
-    fit_clicks
-  }
+  step <- resolve_step(settings, time_scale, time_scale_override,
+                       fallback = list(clicks = fit_clicks, exact = TRUE))
 
-  list(overdispersion = check_overdispersion(overdispersion), time_scale_clicks = clicks)
+  list(overdispersion = check_overdispersion(overdispersion),
+       time_scale_clicks = step$clicks,
+       time_scale_exact = step$exact)
 }
 
 # The breakdowns as a named list, each element an `includes` or NULL.

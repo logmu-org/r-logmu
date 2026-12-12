@@ -55,6 +55,7 @@ lib_type_classes <- function() {
     mortality_table = mortality_table_class,
     category_map = category_map_class,
     mortality = mortality_class,
+    variation = variation_class,
     variable = variable_class,
     categorical_variable = categorical_variable_class,
     indicator = indicator_class,
@@ -386,8 +387,9 @@ lib_describe_owner <- function(owner) {
 #'
 #' @param type The type of the item, one of `"base_table"`,
 #'   `"projection_table"`, `"mortality_table"`, `"category_map"`,
-#'   `"mortality"`, `"variable"`, `"categorical_variable"`, `"indicator"` and
-#'   `"include"`. The object the constructor returns must be of this type.
+#'   `"mortality"`, `"variation"`, `"variable"`, `"categorical_variable"`,
+#'   `"indicator"` and `"include"`. The object the constructor returns must be
+#'   of this type.
 #' @param ns A namespace. For `list_lib()`, `NULL` lists every namespace.
 #' @param constructor A function that returns the object. Its arguments are the
 #'   item's parameters.
@@ -893,6 +895,12 @@ lib_category_map <- function(..., qualified_name = NULL, ns = NULL, name = NULL)
 #' @export
 lib_mortality <- function(..., qualified_name = NULL, ns = NULL, name = NULL) {
   lib_lookup("mortality", list(...), qualified_name, ns, name)
+}
+
+#' @rdname lib
+#' @export
+lib_variation <- function(..., qualified_name = NULL, ns = NULL, name = NULL) {
+  lib_lookup("variation", list(...), qualified_name, ns, name)
 }
 
 #' @rdname lib

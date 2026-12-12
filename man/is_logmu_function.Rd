@@ -14,5 +14,5 @@ A scalar \code{logical}.
 }
 \description{
 Tests whether \code{x} is any \strong{logmu} function object -- a \code{mortality},
-\code{variable}, \code{static_variable}, \code{include} or \code{indicator}.
+\code{variation}, \code{variable}, \code{static_variable}, \code{include} or \code{indicator}.
 }

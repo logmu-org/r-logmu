@@ -98,7 +98,7 @@ test_that("model() refuses what it cannot fit", {
   expect_error(model(ref_mortality = reference, covariates = covariates()),
                "at least one covariate")
   expect_error(model(ref_mortality = age(65, 95), covariates = covariates(level = 1)),
-               "only reference `mortality` objects")
+               "only reference `mortality` and `variation` objects")
 })
 
 # ---- the analytic oracle ---------------------------------------------------

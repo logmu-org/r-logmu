@@ -59,7 +59,7 @@ scale, i.e. the second differences of \eqn{\mu} and \eqn{\log\mu} are
 \eqn{\Delta^2\mu<10\\\%\mu} and
 \eqn{\Delta^2\log\mu<10\\\%}.
 If you want to allow for realistic, i.e. non-smooth, historical
-annual and sub-annual noise then use a \code{variation}.
+annual and sub-annual noise then use a \link{variation}.
 
 Important notes for \eqn{q} rates:
 \enumerate{

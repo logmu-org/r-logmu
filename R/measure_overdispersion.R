@@ -120,9 +120,11 @@ overdispersion_minimum_deaths <- 5
 #'   cells. See *Choosing the breakdown*.
 #' @param parameter_count The number of parameters fitted to this data to
 #'   produce `mortality`. Required. See *The parameter count*.
-#' @param settings A [settings()] object supplying `time_scale`. Any
-#'   `overdispersion` it carries is not used.
-#' @param time_scale Given directly, this overrides `settings`.
+#' @param settings A [settings()] object supplying `time_scale` or
+#'   `time_scale_override`. Any `overdispersion` it carries is not used.
+#' @param time_scale,time_scale_override The integration interval, as in
+#'   [aev()]. Give one or the other. Given directly, either replaces whichever
+#'   `settings` holds.
 #' @param threads Worker threads to use. `0` asks for as many as the machine
 #'   reports. Cannot change any answer.
 #' @param x An `overdispersion_measure`.
@@ -168,6 +170,7 @@ measure_overdispersion <- function(
     parameter_count,
     settings = NULL,
     time_scale = NULL,
+    time_scale_override = NULL,
     threads = cpp_veil_default_threads()) {
 
   ensure_is_exp_data(exp_data)
@@ -184,16 +187,23 @@ measure_overdispersion <- function(
   # AT AN OVERDISPERSION OF ONE, given in the call so that it wins over any a
   # `settings` carries. V is then E w^2 itself, and the Pearson sum over the
   # degrees of freedom is the measure, with no assumed value to divide out.
-  resolved <- resolve_settings(settings, 1, time_scale)
+  resolved <- resolve_settings(settings, 1, time_scale, time_scale_override)
 
   # The same capture and the same plan as `aev()`, so the cells here cannot
   # drift from the A/E a user would compute for themselves.
   caller <- parent.frame()
+  mortality_ast <- it_capture(substitute(mortality), caller)
+  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
+  distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
+
+  resolved <- refine_step(resolved, mortality_ast, weight_ast, relevance_ast, distance_ast)
+
   plan <- aev_plan(
-    it_capture(substitute(mortality), caller),
-    aev_optional_ast(substitute(weight), missing(weight), caller),
-    aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller),
-    aev_optional_ast(substitute(val_distance), missing(val_distance), caller),
+    mortality_ast,
+    weight_ast,
+    relevance_ast,
+    distance_ast,
     include,
     breakdown,
     resolved$overdispersion)

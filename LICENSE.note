@@ -1,4 +1,4 @@
-The logmu package as a whole is distributed under the Apache License (see LICENSE.md).
+The logmu package as a whole is distributed under the Apache License, Version 2.0 (see LICENSE.md).
 
 It includes code from the EVE (Expressive Vector Engine) library (src/eve/),
 which is distributed under the Boost Software License, Version 1.0:
@@ -13,3 +13,8 @@ which is distributed under the Boost Software License, Version 1.0:
   Copyright SPY Project Contributors.
   Distributed under the Boost Software License, Version 1.0.
   (See src/spy/LICENSE.txt or http://www.boost.org/LICENSE_1_0.txt)
+
+The logo files man/figures/logo.png and man/figures/logo.svg, and the files in
+pkgdown/favicon/, are Copyright 2026 Tim Gordon, all rights reserved. They are not
+covered by the Apache License, Version 2.0. See the trade marks section of README.md
+for what you may do with them.

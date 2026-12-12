@@ -47,7 +47,8 @@ mortality_prophazard_class <- c("mortality_prophazard", "mortality", "logmu_func
 #' [projection_table]. Scale a base table with [q_scaled()] or [mu_scaled()].
 #' - Select between tables using TBC.
 #' - Scale mortality rates using TBC.
-#' - Provide sub-annual mortality variation using TBC.
+#' - Add mortality variation within and between years, such as a seasonal
+#' pattern, with a [variation]: `mortality + variation` is a `mortality`.
 #'
 #' LINK TO OTHER PACKAGES TO GET STANDARD TABLES
 #'
@@ -64,7 +65,10 @@ mortality_prophazard_class <- c("mortality_prophazard", "mortality", "logmu_func
 #' - `terminal(x, .i)` gets the date by which each individual in `.i` is
 #' assumed to have died. A `mortality` with no terminal age, such as a constant
 #' or a Gompertz, gives `datey::datey(datey::valid_years_end)`. An expression
-#' that refers to a [mortality_table()] is not yet supported.
+#' takes the terminal date of the mortality it refers to: of the branch each
+#' individual is given where it selects between mortalities, and otherwise the
+#' earliest among them. A [variation] has no terminal age, so the terminal date
+#' of `mortality + variation` is the mortality's.
 #'
 #' Terminal ages and dates are provided for valuation calculations and are
 #' currently ignored for A/E calculations.

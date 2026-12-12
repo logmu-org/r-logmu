@@ -287,15 +287,15 @@ inline TypeFull selectResult(const std::vector<TypeFull>& args)
     return branchCommonType(args[1], args[2]);
 }
 
-// An obj node's type. An include resolves to a datey_interval; a mortality table and a category map
-// are left untyped, because each is only ever the first argument of the one op that reads it --
-// vector_log_mu or map_lookup -- which is checked directly.
+// An obj node's type. An include resolves to a datey_interval; a mortality table, a variation table
+// and a category map are left untyped, because each is only ever the first argument of the one op
+// that reads it -- vector_log_mu, vector_log_variation or map_lookup -- which is checked directly.
 inline std::optional<TypeFull> objType(const ObjPayload& payload, const ObjStore& objs)
 {
     const Obj& obj = objs.at(payload.obj);
     if (std::holds_alternative<Include>(obj)) { return TypeFull::createDateyInterval(); }
     if (std::holds_alternative<MortalityConst>(obj)) { return TypeFull::createDouble(); }
-    return std::nullopt; // MortalityTable, CategoryMap.
+    return std::nullopt; // MortalityTable, VariationTable, CategoryMap.
 }
 
 // The value type of an operand. Everything except a mortality table or a map has one by the time a
@@ -305,8 +305,9 @@ inline TypeFull operandType(const Tree& tree, NodeId argId)
     const std::optional<TypeFull>& type = tree.at(argId).type;
     if (!type.has_value())
     {
-        throw std::runtime_error("veil: a mortality table or a category map can only be the first "
-                                 "argument of `vector_log_mu` or `map_lookup`.");
+        throw std::runtime_error("veil: a mortality table, a variation table or a category map can "
+                                 "only be the first argument of `vector_log_mu`, "
+                                 "`vector_log_variation` or `map_lookup`.");
     }
     return *type;
 }
@@ -354,6 +355,22 @@ inline TypeFull callType(const Tree& tree, const CallPayload& call, const ObjSto
             if (birth.type != Type::Datey)
             {
                 throw std::runtime_error("veil: `vector_log_mu` expects a datey `birth`, got " + typeLabel(birth) + ".");
+            }
+            return TypeFull::createDouble();
+        }
+        case Op::VectorLogVariation:
+        {
+            const Node& tableNode = tree.at(call.args[0]);
+            const bool okTable = isObj(tableNode)
+                && std::holds_alternative<VariationTable>(objs.at(std::get<ObjPayload>(tableNode.payload).obj));
+            if (!okTable)
+            {
+                throw std::runtime_error("veil: `vector_log_variation` expects a variation table as its first argument.");
+            }
+            const TypeFull birth = operandType(tree, call.args[1]);
+            if (birth.type != Type::Datey)
+            {
+                throw std::runtime_error("veil: `vector_log_variation` expects a datey `birth`, got " + typeLabel(birth) + ".");
             }
             return TypeFull::createDouble();
         }

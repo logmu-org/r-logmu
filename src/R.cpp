@@ -10,6 +10,7 @@
 #include "vec_ops/vec_ops.hpp"
 #include "mortality/convert_m_to_mu.hpp"
 #include "mortality/lookup_log_mu.hpp"
+#include "mortality/lookup_log_variation.hpp"
 #include "number_text/NumberText.hpp"
 
 [[cpp11::register]]
@@ -102,6 +103,67 @@ cpp11::doubles cpp_slow_lookup_log_mu(
   }
 
   return result;
+}
+
+[[cpp11::register]]
+// What a variation table adds to log mu, vectorised over individuals and over time as
+// `cpp_slow_lookup_log_mu()` is: `b_clicks` and `t_clicks` recycle against each other.
+//
+// THE ONE DEFINITION in `mortality/lookup_log_variation.hpp`, which the veil engine compiles too.
+// `block` and `recurring` are age-period matrices of doubles, either of which may be NULL.
+cpp11::doubles cpp_slow_lookup_log_variation(
+	SEXP block, SEXP recurring,
+	int age_count, int x0_clicks, int t0_clicks, int step_clicks,
+	cpp11::integers b_clicks, cpp11::integers t_clicks
+)
+{
+	if (age_count < 1 || step_clicks < 1 || ClicksPerYear % step_clicks != 0)
+	{
+		cpp11::stop("A variation table needs at least one age and a time scale that divides a year.");
+	}
+
+	// The node count of one matrix, checked against the ages, or 0 where it is NULL.
+	const auto nodeCountOf = [&](SEXP matrix, const char* what) -> int
+	{
+		if (Rf_isNull(matrix)) { return 0; }
+		SEXP dims = Rf_getAttrib(matrix, R_DimSymbol);
+		if (TYPEOF(matrix) != REALSXP || TYPEOF(dims) != INTSXP || Rf_xlength(dims) != 2
+			|| INTEGER(dims)[0] != age_count || INTEGER(dims)[1] < 1)
+		{
+			cpp11::stop("`%s` must be a matrix of doubles with one row for each age.", what);
+		}
+		return INTEGER(dims)[1];
+	};
+
+	const int blockNodeCount = nodeCountOf(block, "log_variation");
+	const int recurringNodeCount = nodeCountOf(recurring, "recurring_log_variation");
+	if (blockNodeCount == 0 && recurringNodeCount == 0)
+	{
+		cpp11::stop("A variation table needs a block, a recurring pattern or both.");
+	}
+	if (recurringNodeCount != 0 && recurringNodeCount != ClicksPerYear / step_clicks)
+	{
+		cpp11::stop("`recurring_log_variation` must have one column for each period node in a year.");
+	}
+
+	const mortality::LogVariationTable table{
+		blockNodeCount == 0 ? nullptr : REAL(block),
+		blockNodeCount,
+		recurringNodeCount == 0 ? nullptr : REAL(recurring),
+		age_count, x0_clicks, t0_clicks, step_clicks};
+
+	const R_xlen_t n_b = b_clicks.size();
+	const R_xlen_t n_t = t_clicks.size();
+	const R_xlen_t n = (n_b == 0 || n_t == 0) ? 0 : std::max(n_b, n_t);
+	cpp11::writable::doubles result(n);
+	double* p_result = REAL(result);
+
+	for (R_xlen_t i = 0; i < n; ++i)
+	{
+		p_result[i] = mortality::interpolatedLogVariation(table, b_clicks[i % n_b], t_clicks[i % n_t]);
+	}
+
+	return result;
 }
 
 [[cpp11::register]]

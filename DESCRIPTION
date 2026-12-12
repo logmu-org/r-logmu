@@ -16,7 +16,7 @@ Description: High-performance actuarial mortality experience analysis and
     (e.g. sub-setting experience by age) are supported throughout.
     Calculations use SIMD vectorisation and multi-threading for
     performance.
-License: Apache License (>= 2)
+License: Apache License (== 2.0)
 URL: https://r-logmu.logmu.org/, https://github.com/logmu-org/r-logmu
 BugReports: https://github.com/logmu-org/r-logmu/issues
 Depends:

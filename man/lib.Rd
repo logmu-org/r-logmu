@@ -7,6 +7,7 @@
 \alias{lib_mortality_table}
 \alias{lib_category_map}
 \alias{lib_mortality}
+\alias{lib_variation}
 \alias{lib_variable}
 \alias{lib_categorical_variable}
 \alias{lib_indicator}
@@ -24,6 +25,8 @@ lib_mortality_table(..., qualified_name = NULL, ns = NULL, name = NULL)
 lib_category_map(..., qualified_name = NULL, ns = NULL, name = NULL)
 
 lib_mortality(..., qualified_name = NULL, ns = NULL, name = NULL)
+
+lib_variation(..., qualified_name = NULL, ns = NULL, name = NULL)
 
 lib_variable(..., qualified_name = NULL, ns = NULL, name = NULL)
 

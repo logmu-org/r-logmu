@@ -1783,11 +1783,20 @@ aev_legend_entries <- function(residuals) {
   entries <- list(
     "log A/E",
     "95% confidence",
-    expression(paste(pm, sigma, " (~68%) confidence")),
+    expression(paste("" %+-% sigma, " (~68%) confidence")),
     "Deviance residual"
   )
 
   if (residuals) entries else entries[seq_len(3)]
+}
+
+# The entries as the labels of the legend's scale. A factor made from the list
+# would deparse the plotmath entry into its own source code, which is what the
+# legend then printed, so the keys are numbered and the labels are given to
+# the scale as one expression vector. A string in it is drawn as it is.
+aev_legend_labels <- function(residuals) {
+  as_language <- function(entry) if (is.expression(entry)) entry[[1L]] else entry
+  as.expression(lapply(aev_legend_entries(residuals), as_language))
 }
 
 # ONE LAYER, FOUR GLYPHS. ggplot2 draws every layer's key into every entry of a
@@ -1805,7 +1814,7 @@ aev_legend_layer <- function(residuals, panel, run) {
   data <- data.frame(
     x = rep(NA_real_, length(entries)),
     y = NA_real_,
-    key = factor(entries, levels = entries),
+    key = factor(seq_along(entries)),
     panel = panel
   )
   data$run <- run
@@ -2642,6 +2651,7 @@ autoplot.aev <- function(object,
     ),
     ggplot2::scale_shape_manual(
       values = seq_along(aev_legend_entries(residuals)),
+      labels = aev_legend_labels(residuals),
       name = NULL
     ),
     ggplot2::geom_hline(

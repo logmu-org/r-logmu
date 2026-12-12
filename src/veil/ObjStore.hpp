@@ -12,6 +12,7 @@
 #include "veil/CategoryMap.hpp"
 #include "veil/MortalityTable.hpp"
 #include "veil/Node.hpp"
+#include "veil/VariationTable.hpp"
 
 namespace veil
 {
@@ -20,8 +21,8 @@ namespace veil
 // No front-end object reaches this far: the binding reads a mortality or an include out into one of
 // these before the tree ever refers to it.
 //
-// MortalityTable and CategoryMap have headers of their own because a lowered block holds them
-// directly, and the block is the boundary the tree stops at -- so it must not have to include the
+// MortalityTable, VariationTable and CategoryMap have headers of their own because a lowered block
+// holds them directly, and the block is the boundary the tree stops at -- so it must not have to include the
 // tree's own types to say so.
 
 // A mortality that is the same log mu everywhere. It lowers to a scalar, and is broadcast only
@@ -73,7 +74,7 @@ struct Include final
     std::vector<IncludeTerm> terms;
 };
 
-using Obj = std::variant<MortalityConst, MortalityTable, Include, CategoryMap>;
+using Obj = std::variant<MortalityConst, MortalityTable, Include, CategoryMap, VariationTable>;
 
 // Objects are owned per calculation, alongside the tree that refers to them by ObjId.
 class ObjStore final

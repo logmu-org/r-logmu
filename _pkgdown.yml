@@ -112,6 +112,8 @@ reference:
   - mortality
   - mortality_const
   - mortality_table
+  - variation
+  - variation_table
   - base_table
   - projection_table
   - scaled
@@ -164,6 +166,7 @@ reference:
   contents:
   - batch
   - settings
+  - time_scale
 - title: Vector operations
   contents:
   - vec_active

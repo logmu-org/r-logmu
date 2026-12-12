@@ -29,7 +29,7 @@
 #' \eqn{\Delta^2\mu<10\\%\mu} and
 #' \eqn{\Delta^2\log\mu<10\\%}.
 #' If you want to allow for realistic, i.e. non-smooth, historical
-#' annual and sub-annual noise then use a `variation`.
+#' annual and sub-annual noise then use a [variation].
 #'
 #' Important notes for \eqn{q} rates:
 #'

@@ -94,7 +94,8 @@ You can build on these:
 \link{projection_table}. Scale a base table with \code{\link[=q_scaled]{q_scaled()}} or \code{\link[=mu_scaled]{mu_scaled()}}.
 \item Select between tables using TBC.
 \item Scale mortality rates using TBC.
-\item Provide sub-annual mortality variation using TBC.
+\item Add mortality variation within and between years, such as a seasonal
+pattern, with a \link{variation}: \code{mortality + variation} is a \code{mortality}.
 }
 
 LINK TO OTHER PACKAGES TO GET STANDARD TABLES
@@ -110,7 +111,10 @@ individual, so use \code{terminal()}.
 \item \code{terminal(x, .i)} gets the date by which each individual in \code{.i} is
 assumed to have died. A \code{mortality} with no terminal age, such as a constant
 or a Gompertz, gives \code{datey::datey(datey::valid_years_end)}. An expression
-that refers to a \code{\link[=mortality_table]{mortality_table()}} is not yet supported.
+takes the terminal date of the mortality it refers to: of the branch each
+individual is given where it selects between mortalities, and otherwise the
+earliest among them. A \link{variation} has no terminal age, so the terminal date
+of \code{mortality + variation} is the mortality's.
 }
 
 Terminal ages and dates are provided for valuation calculations and are
@@ -123,7 +127,8 @@ Builds a \code{mortality} from a pronoun expression for \eqn{\log\mu}. Concrete
 \item select between mortalities with \code{ifelse()} (the condition must be
 time-invariant, as for any conditional),
 \item scale or adjust a mortality (adding in \eqn{\log\mu} is multiplying
-\eqn{\mu}), or
+\eqn{\mu}),
+\item add a \link{variation}, which contributes what it adds to \eqn{\log\mu}, or
 \item write a closed-form law directly from the pronouns.
 }
 

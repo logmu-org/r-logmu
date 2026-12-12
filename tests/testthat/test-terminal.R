@@ -46,11 +46,22 @@ test_that("a mortality with no terminal age gives the last valid date, once per 
   expect_identical(terminal(mortality(base + 0.05), births), rep(none, 2L))
 })
 
-test_that("an expression that refers to a table is refused for now", {
+test_that("an expression takes its terminal date from the tables it refers to", {
   table <- mortality_table(x_start = 60, t_start = 2020, mu = rates)
+  later <- mortality_table(x_start = 62, t_start = 2020, mu = rates)
   base <- mortality_const(log_mu = -4)
-  expect_error(terminal(mortality(table + 0.1), births), "does not yet support")
-  expect_error(terminal(mortality(ifelse(.i$male, table, base)), births), "does not yet support")
+  by_sex <- list(birth = births$birth, male = c(TRUE, FALSE))
+
+  # Arithmetic on a table leaves its terminal date alone.
+  expect_identical(terminal(mortality(table + 0.1), births), terminal(table, births))
+
+  # A selection takes each individual's own branch.
+  expect_identical(
+    terminal(mortality(ifelse(.i$male, table, base)), by_sex),
+    c(terminal(table, births)[1L], none))
+  expect_identical(
+    terminal(mortality(if (.i$male) later else table), by_sex),
+    c(terminal(later, births)[1L], terminal(table, births)[2L]))
 })
 
 test_that("terminal() needs a mortality and a valid .i", {

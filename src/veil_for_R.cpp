@@ -378,6 +378,50 @@ veil::ObjId readTable(veil::ObjStore& objs, SEXP obj)
     return objs.add(std::move(table));
 }
 
+// Reads a variation_table out of R into the core's own representation. It is a list holding the
+// block and the recurring pattern, either of which may be NULL, each copied verbatim in R's
+// column-major order, which is what VariationTable documents.
+veil::ObjId readVariation(veil::ObjStore& objs, SEXP obj)
+{
+    const cpp11::list fields = cpp11::as_cpp<cpp11::list>(obj);
+
+    veil::VariationTable table;
+    table.x0Clicks = scalarClicks(fields["x_start"], "x_start");
+    table.t0Clicks = scalarClicks(fields["t_start"], "t_start");
+    table.stepClicks = scalarClicks(fields["time_scale"], "time_scale");
+
+    // One matrix, or nothing where the field is NULL. Returns its column count.
+    const auto readMatrix = [&](SEXP matrix, std::vector<double>& into, const char* what) -> uint32_t
+    {
+        if (Rf_isNull(matrix)) { return 0; }
+        SEXP dimAttribute = Rf_getAttrib(matrix, R_DimSymbol);
+        if (TYPEOF(matrix) != REALSXP || TYPEOF(dimAttribute) != INTSXP || Rf_xlength(dimAttribute) != 2)
+        {
+            cpp11::stop("A variation_table's `%s` must be a 2D age-period matrix of doubles.", what);
+        }
+        const int ages = INTEGER(dimAttribute)[0];
+        const int nodes = INTEGER(dimAttribute)[1];
+        if (ages < 1 || nodes < 1 || (table.ageCount != 0 && table.ageCount != static_cast<uint32_t>(ages)))
+        {
+            cpp11::stop("A variation_table's matrices must be non-empty and have the same ages.");
+        }
+        table.ageCount = static_cast<uint32_t>(ages);
+        const double* values = REAL(matrix);
+        into.assign(values, values + Rf_xlength(matrix));
+        return static_cast<uint32_t>(nodes);
+    };
+
+    table.blockNodeCount = readMatrix(fields["log_variation"], table.block, "log_variation");
+    readMatrix(fields["recurring_log_variation"], table.recurring, "recurring_log_variation");
+
+    if (!table.isWellFormed())
+    {
+        cpp11::stop("A variation_table's values do not match its dimensions and its time scale.");
+    }
+
+    return objs.add(std::move(table));
+}
+
 veil::ObjId readInclude(
     veil::Tree& tree,
     veil::ObjStore& objs,
@@ -567,6 +611,22 @@ veil::NodeId ingestObj(
         const veil::NodeId tableNode = tree.buildObj(table);
         const veil::NodeId birth = tree.buildField(resolveColumn(columnNames, "birth"), "birth");
         return tree.buildCall(veil::Op::VectorLogMu, {tableNode, birth});
+    }
+
+    // A variation table is read along the time vector as a mortality table is. A variation
+    // expression never arrives: R splices its tree, as it does a mortality expression's.
+    if (Rf_inherits(obj, "variation_table"))
+    {
+        const veil::ObjId table = readVariation(objs, obj);
+        const veil::NodeId tableNode = tree.buildObj(table);
+        const veil::NodeId birth = tree.buildField(resolveColumn(columnNames, "birth"), "birth");
+        return tree.buildCall(veil::Op::VectorLogVariation, {tableNode, birth});
+    }
+
+    if (Rf_inherits(obj, "variation_expr"))
+    {
+        const cpp11::list expr = cpp11::as_cpp<cpp11::list>(obj);
+        return ingest(tree, objs, cpp11::as_cpp<cpp11::list>(expr["ast"]), columnNames, domains);
     }
 
     if (Rf_inherits(obj, "mortality_expr"))
@@ -964,6 +1024,19 @@ cpp11::list dumpObj(const veil::Obj& obj)
             "x0_clicks"_nm = t->x0Clicks,
             "t0_clicks"_nm = t->t0Clicks,
             "log_mu"_nm = logMu,
+        });
+    }
+
+    if (const auto* v = std::get_if<veil::VariationTable>(&obj))
+    {
+        return cpp11::writable::list({
+            "kind"_nm = "variation_table",
+            "age_count"_nm = static_cast<int>(v->ageCount),
+            "block_node_count"_nm = static_cast<int>(v->blockNodeCount),
+            "has_recurring"_nm = !v->recurring.empty(),
+            "x0_clicks"_nm = v->x0Clicks,
+            "t0_clicks"_nm = v->t0Clicks,
+            "step_clicks"_nm = v->stepClicks,
         });
     }
 

@@ -18,6 +18,7 @@ diagnose(
   settings = NULL,
   overdispersion = NULL,
   time_scale = NULL,
+  time_scale_override = NULL,
   threads = cpp_veil_default_threads()
 )
 
@@ -42,8 +43,9 @@ See \emph{Breakdowns}.}
 \item{weight, val_relevance, val_distance}{Pronoun expressions, as in \code{\link[=aev]{aev()}}.
 Each defaults to what the fit was run with; give \code{NULL} to run without.}
 
-\item{settings, overdispersion, time_scale}{As in \code{\link[=aev]{aev()}}. Each defaults to the
-fit's own.}
+\item{settings, overdispersion, time_scale, time_scale_override}{As in
+\code{\link[=aev]{aev()}}. The overdispersion defaults to the fit's own, and the integration
+interval to the one the fit used.}
 
 \item{threads}{The number of worker threads.}
 

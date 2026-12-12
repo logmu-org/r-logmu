@@ -41,6 +41,7 @@
 #include "veil/Type.hpp"
 #include "veil/TypeFull.hpp"
 #include "veil/TypeSpecificConstraint.hpp"
+#include "veil/VariationTable.hpp"
 #include "veil/double_properties.hpp"
 
 // The tree passes. Each header is named for the single pass function it exports, so the two always

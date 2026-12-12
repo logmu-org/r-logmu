@@ -15,6 +15,7 @@ aev(
   settings = NULL,
   overdispersion = NULL,
   time_scale = NULL,
+  time_scale_override = NULL,
   threads = cpp_veil_default_threads()
 )
 }
@@ -38,9 +39,15 @@ on a relevance}.}
 groups. \code{NULL} gives a single ungrouped result.}
 
 \item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{overdispersion} and
-\code{time_scale}.}
+\code{time_scale} or \code{time_scale_override}.}
 
-\item{overdispersion, time_scale}{Given directly, these override \code{settings}.}
+\item{overdispersion}{Given directly, this replaces the one in \code{settings}.}
+
+\item{time_scale, time_scale_override}{The integration interval: \code{time_scale}
+is the coarsest allowed, and is refined to the scale \code{mortality} and the
+weights declare, while \code{time_scale_override} is the interval itself. Give
+one or the other. Given directly, either replaces whichever \code{settings}
+holds. See \code{\link[=settings]{settings()}}.}
 
 \item{threads}{Worker threads to use. \code{0} asks for as many as the machine
 reports. Cannot change any answer.}

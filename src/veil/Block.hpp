@@ -15,6 +15,7 @@
 #include "veil/ColumnView.hpp" // ColumnId
 #include "veil/Instruction.hpp"
 #include "veil/MortalityTable.hpp"
+#include "veil/VariationTable.hpp"
 #include "veil/Operand.hpp"
 #include "veil/ScalarValue.hpp"
 #include "veil/TypeFull.hpp"
@@ -192,6 +193,16 @@ public:
 
     size_t tableCount() const noexcept { return this->tableList.size(); }
 
+    // Takes a copy of a variation table for an instruction to read, owned for the same reason a
+    // mortality table is.
+    VariationId addVariation(VariationTable variation)
+    {
+        this->variationList.push_back(std::move(variation));
+        return static_cast<VariationId>(this->variationList.size() - 1);
+    }
+
+    const VariationTable& variationAt(VariationId id) const { return this->variationList.at(id); }
+
     // Takes a copy of a category map for a lookup to read, owned for the same reason a table is.
     MapId addMap(CategoryMap map)
     {
@@ -333,6 +344,7 @@ private:
 
     std::vector<Operand> operandList;
     std::vector<MortalityTable> tableList;
+    std::vector<VariationTable> variationList;
     std::vector<CategoryMap> mapList;
     std::vector<ConstantBinding> constantList;
     std::vector<ParameterBinding> parameterList;

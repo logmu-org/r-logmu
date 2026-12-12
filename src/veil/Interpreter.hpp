@@ -22,6 +22,7 @@
 #include "veil/ColumnView.hpp"
 #include "veil/Instruction.hpp"
 #include "veil/MortalityTable.hpp"
+#include "veil/VariationTable.hpp"
 #include "veil/Op.hpp"
 #include "veil/Operand.hpp"
 #include "veil/ScalarValue.hpp"
@@ -548,6 +549,19 @@ private:
                 // find the surrounding lattice points and the weights between them, so handing it
                 // years would round twice and shift the interpolation.
                 logMuAlongGrid(table, birth, this->grid, first, slots, this->instantClicks, out.data());
+                return;
+            }
+
+            case Op::VectorLogVariation:
+            {
+                // A parameter of the instruction, as a mortality table is, and checked the same way.
+                if (instruction.parameter == invalidParameter)
+                {
+                    detail::opNotRunnable(instruction.op, "was lowered without its table parameter.");
+                }
+                const VariationTable& table = this->block.variationAt(instruction.parameter);
+                const int64_t birth = this->clicksAt(instruction.args[0]);
+                logVariationAlongGrid(table, birth, this->grid, first, slots, out.data());
                 return;
             }
 

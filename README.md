@@ -73,3 +73,19 @@ class="btn btn-primary btn-lg">Get started</a>
     mortality *trend* analysis – the techniques and data make it a
     distinct discipline, or *medical mortality statistics* – try
     [survival](https://CRAN.R-project.org/package=survival).
+
+## Trade marks
+
+The Apache Licence 2.0 covering this repository does not grant permission to use the **logmu** name, logos or icons. The **logmu** logo and icon files in `man/figures/logo.png`, `man/figures/logo.svg` and `pkgdown/favicon/` are Copyright 2026 Tim Gordon, all rights reserved.
+
+These are always fine and need no permission:
+- Saying that your software implements, supports or is compatible with **logmu**.
+- Descriptive package names such as `rust-logmu`.
+- Re-using the **logmu** logo in connection with the above.
+
+Please do not:
+- Name a package or product plainly `logmu`.
+- Imply that your work is the official one.
+- Alter the **logmu** logo files.
+
+If you want to do something not covered by these guidelines then please open an issue in this GitHub repo.

@@ -17,6 +17,7 @@ batch(
   .settings = NULL,
   .overdispersion = NULL,
   .time_scale = NULL,
+  .time_scale_override = NULL,
   .L_tolerance = NULL,
   .armijo = NULL,
   .max_iterations = NULL,
@@ -29,12 +30,14 @@ batch(
 \code{\link[=compare_models]{compare_models()}}. Each name becomes a name in the result and may not
 begin with a dot.}
 
-\item{.exp_data, .include, .weight, .val_relevance, .val_distance, .breakdown, .test_mortality, .Z, .settings, .overdispersion, .time_scale, .L_tolerance, .armijo, .max_iterations, .max_halvings}{Defaults for the analyses, each standing in for the argument of the same
+\item{.exp_data, .include, .weight, .val_relevance, .val_distance, .breakdown, .test_mortality, .Z, .settings, .overdispersion, .time_scale, .time_scale_override, .L_tolerance, .armijo, .max_iterations, .max_halvings}{Defaults for the analyses, each standing in for the argument of the same
 name wherever an analysis does not supply its own, and ignored by an
 analysis that has no such argument. \code{.val_relevance} and \code{.val_distance}
-are two spellings of one quantity, as \code{.test_mortality} and \code{.Z} are two
-ways of setting one scale, so only one of each pair may be given, and an
-analysis naming either half of a pair takes neither default.}
+are two spellings of one quantity, \code{.test_mortality} and \code{.Z} are two
+ways of setting one scale, and \code{.time_scale} and \code{.time_scale_override}
+are two ways of setting the integration interval, so only one of each pair
+may be given, and an analysis naming either half of a pair takes neither
+default.}
 
 \item{.threads}{Worker threads for the whole batch. \code{0} asks for as many as
 the machine reports.}
@@ -76,9 +79,12 @@ over, so a dependency between elements could not be honoured. \code{batch()}
 refuses a call that mentions a sibling's name rather than letting it resolve
 silently against something of the same name in your workspace.
 
-A batch runs over \strong{one experience dataset}. Analyses may differ in
-\code{time_scale}, which is worth doing to see whether the integration interval
-moves the answer; a batch then makes one pass per distinct scale.
+A batch runs over \strong{one experience dataset}. Analyses may differ in the
+integration interval they use, either because you gave them different values
+of \code{time_scale} or \code{time_scale_override}, which is worth doing to see whether
+the interval moves the answer, or because one analysis reads an object that
+declares a finer \code{\link[=time_scale]{time_scale()}} than another's. A batch then makes one pass
+per distinct interval.
 }
 
 \section{Fits in a batch}{

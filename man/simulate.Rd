@@ -13,6 +13,7 @@
   exp_start,
   exp_end,
   time_scale = default_time_scale,
+  time_scale_override = NULL,
   ...
 )
 }
@@ -30,7 +31,10 @@ returns a list of them.}
 
 \item{exp_start, exp_end}{The experience period, as \code{datey}s or years.}
 
-\item{time_scale}{The step of the hazard grid, as in \code{\link[=settings]{settings()}}.}
+\item{time_scale, time_scale_override}{The step of the hazard grid, as in
+\code{\link[=settings]{settings()}}: \code{time_scale} is the coarsest allowed, and is refined to the
+scale \code{object} declares, while \code{time_scale_override} is the step itself.
+Give one or the other.}
 
 \item{...}{Ignored.}
 }

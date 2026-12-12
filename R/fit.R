@@ -84,9 +84,13 @@ default_max_halvings <- 30L
 #' @param Z The \eqn{Z} scale as a single positive number, given instead
 #'   of a `test_mortality` rather than as well as one.
 #' @param settings A [settings()] object carrying `overdispersion` and
-#'   `time_scale`.
-#' @param overdispersion,time_scale Given directly, these override the
-#'   `settings`.
+#'   `time_scale` or `time_scale_override`.
+#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param time_scale,time_scale_override The integration interval: `time_scale`
+#'   is the coarsest allowed, and is refined to the scale the model, the weights
+#'   and the test mortality declare, while `time_scale_override` is the interval
+#'   itself. Give one or the other. Given directly, either replaces whichever
+#'   `settings` holds. See [settings()].
 #' @param start Starting coefficients, one per model term. Defaults to zeros.
 #' @param L_tolerance The convergence tolerance, as a gain in \eqn{L}. One unit of
 #'   \eqn{L} is about what one parameter costs.
@@ -101,6 +105,7 @@ default_max_halvings <- 30L
 #' @returns
 #' `fit()` returns a `fit`, whose fields are `beta`, `mortality` (the fitted
 #' model as a `mortality`), `variance`, `L`, `p`, `L_P`, `Z`, `overdispersion`,
+#' `time_scale` (the integration interval the fit used, as a `durationy`),
 #' `population` (the population and test-mortality numbers `print()` reports),
 #' `arguments` (the include, weight and relevance the fit was run with, kept so
 #' that [diagnose()] can reuse them), `labels` (what was written for the include,
@@ -155,6 +160,7 @@ fit <- function(exp_data,
                 settings = NULL,
                 overdispersion = NULL,
                 time_scale = NULL,
+                time_scale_override = NULL,
                 start = NULL,
                 L_tolerance = default_L_tolerance,
                 armijo = default_armijo,
@@ -166,7 +172,7 @@ fit <- function(exp_data,
   if (missing(model)) stop("`model` is required.", call. = FALSE)
   ensure_is_model(model)
 
-  resolved <- resolve_settings(settings, overdispersion, time_scale)
+  resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
   # CAPTURED FROM THE CALLER'S FRAME. `missing()` rather than a value test, for
   # the reason `aev()` gives: `substitute()` on an unsupplied argument yields
@@ -176,6 +182,8 @@ fit <- function(exp_data,
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
   test <- fit_test_mortality(substitute(test_mortality), missing(test_mortality), Z, caller)
+
+  resolved <- refine_step(resolved, model, weight_ast, relevance_ast, distance_ast, test$ast)
 
   plan <- fit_plan(model, include, substitute(include), weight_ast, relevance_ast,
                    distance_ast, test, substitute(test_mortality), Z, resolved,
@@ -564,6 +572,7 @@ cat_analysis_header <- function(x) {
               number(log(d$Aw / d$Ew)), pm, number(sd), pm, number(aev_z_975 * sd),
               number(x$overdispersion)))
   cat(sprintf("  overdispersion  %s\n", number(x$overdispersion)))
+  cat(sprintf("  time scale      %s\n", step_text(as.integer(unclass(x$time_scale)))))
   invisible(x)
 }
 
@@ -663,6 +672,10 @@ new_fit <- function(run, model, Z, overdispersion, population, arguments, call_l
       # rather than silent.
       Z = Z,
       overdispersion = overdispersion,
+
+      # THE INTEGRATION INTERVAL THE FIT USED, which may be finer than the one
+      # asked for: a run is refined to the scale its objects declare.
+      time_scale = durationy_from_clicks(arguments$time_scale_clicks),
 
       # THE HEADER'S RAW MATERIAL, carried so that printing needs no data. A fit
       # does not retain `exp_data`, deliberately, so anything the header says
@@ -796,6 +809,7 @@ summary.fit <- function(object, ...) {
       population = object$population,
       Z = object$Z,
       overdispersion = object$overdispersion,
+      time_scale = object$time_scale,
       coefficients = fit_coefficient_table(object),
       correlation = fit_correlation(object),
       L = object$L,

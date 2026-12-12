@@ -14,7 +14,8 @@
 #' - select between mortalities with `ifelse()` (the condition must be
 #'   time-invariant, as for any conditional),
 #' - scale or adjust a mortality (adding in \eqn{\log\mu} is multiplying
-#'   \eqn{\mu}), or
+#'   \eqn{\mu}),
+#' - add a [variation], which contributes what it adds to \eqn{\log\mu}, or
 #' - write a closed-form law directly from the pronouns.
 #'
 #' A bare reference to a concrete `mortality` is returned unchanged.
@@ -41,12 +42,13 @@ mortality_from_ast <- function(ast) {
   new_mortality_expr(ast)
 }
 
-# Every concept object referenced must itself be a mortality.
+# Every concept object referenced must itself be a mortality, or a variation
+# to add to one.
 ensure_mortality_leaves <- function(ast) {
   for (leaf in it_obj_leaves(ast)) {
-    if (!is_mortality(leaf)) {
-      stop("A `mortality` expression may only reference `mortality` objects; got a `",
-           class(leaf)[[1L]], "`.", call. = FALSE)
+    if (!is_mortality(leaf) && !is_variation(leaf)) {
+      stop("A `mortality` expression may only reference `mortality` and `variation` ",
+           "objects; got a `", class(leaf)[[1L]], "`.", call. = FALSE)
     }
   }
   invisible(ast)
@@ -68,25 +70,38 @@ print.mortality_expr <- function(x, ...) {
 #' @rdname mortality
 #' @export
 log_mu.mortality_expr <- function(x, .i, .t) {
-  it_eval(x$ast, .i, .t, obj_fn = function(o, .i, .t) log_mu(o, .i, .t))
+  it_eval(x$ast, .i, .t, obj_fn = log_value_of_leaf)
 }
 
-# Only an expression whose every mortality has no terminal age is handled so
-# far. One that refers to a table needs the expression walked -- a select
-# takes its branch's terminal date, arithmetic the earlier of those it reads --
-# and that belongs with the base and projection tables.
+# THE EXPRESSION IS WALKED. A mortality leaf gives its own terminal date and
+# everything else gives none: a variation has no terminal age, and neither has
+# a number, a field or `.t`. A select takes the terminal date of the branch
+# each individual is given, and any other operation the earliest of those it
+# reads, since the expression has no value once one of its mortalities has run
+# out. So the terminal date of `table + variation` is the table's.
 #' @rdname mortality
 #' @export
 terminal.mortality_expr <- function(x, .i) {
-  result <- no_terminal(.i)
-  for (leaf in it_obj_leaves(x$ast)) {
-    if (!identical(terminal(leaf, .i), result)) {
-      stop(
-        "`terminal()` does not yet support a `mortality` expression that ",
-        "refers to a mortality with a terminal age, such as a `mortality_table`.",
-        call. = FALSE
-      )
-    }
-  }
-  result
+  it_terminal(x$ast, .i)
+}
+
+it_terminal <- function(node, .i) {
+  none <- no_terminal(.i)
+  switch(node$kind,
+    obj = if (is_mortality(node$value)) terminal(node$value, .i) else none,
+    call = {
+      if (identical(node$fn, "map_lookup")) return(none)
+      if (node$fn %in% c("if", "ifelse")) {
+        # The condition does not vary with time, so it is evaluated once for
+        # each individual, as `it_eval()` evaluates it.
+        cond <- as.logical(it_eval(node$args[[1L]], .i = .i))
+        return(it_select(cond, it_terminal(node$args[[2L]], .i),
+                         it_terminal(node$args[[3L]], .i)))
+      }
+      result <- none
+      for (arg in node$args) result <- pmin(result, it_terminal(arg, .i))
+      result
+    },
+    none
+  )
 }

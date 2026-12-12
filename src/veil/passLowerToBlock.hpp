@@ -24,6 +24,7 @@
 #include "veil/Operand.hpp"
 #include "veil/ScalarValue.hpp"
 #include "veil/TimeGrid.hpp"
+#include "veil/VariationTable.hpp"
 #include "veil/Tree.hpp"
 #include "veil/Type.hpp"
 #include "veil/TypeFull.hpp"
@@ -694,6 +695,44 @@ struct Lowerer final
         return result;
     }
 
+    // A variation table's addition to log mu over the time vector. It lowers as a mortality table
+    // does, and for the same reasons: THE TABLE IS NOT AN OPERAND but a parameter of the instruction,
+    // copied into the block, and only `birth` is lowered, in clicks.
+    OperandId lowerVectorLogVariation(const std::vector<NodeId>& argNodes)
+    {
+        if (argNodes.size() != 2)
+        {
+            throw std::runtime_error("veil: `vector_log_variation` takes a variation table and a birth date.");
+        }
+
+        const Node& tableNode = this->tree.at(argNodes[0]);
+        const VariationTable* table = isObj(tableNode)
+            ? std::get_if<VariationTable>(&this->objs.at(std::get<ObjPayload>(tableNode.payload).obj))
+            : nullptr;
+        if (table == nullptr)
+        {
+            throw std::runtime_error("veil: `vector_log_variation` expects a variation table as its first argument.");
+        }
+        if (!table->isWellFormed())
+        {
+            throw std::runtime_error("veil: a variation table's values do not match its dimensions.");
+        }
+
+        this->ensureTimeGrid();
+
+        const OperandId birth = this->lower(argNodes[1]);
+        if (this->isVector(birth)
+            || storageOf(this->block.operandAt(birth).type) != StorageClass::Click)
+        {
+            throw std::runtime_error("veil: `vector_log_variation` needs a per-individual birth date.");
+        }
+
+        const VariationId variationId = this->block.addVariation(*table);
+        const OperandId result = this->block.addVectorTemp();
+        this->emit(makeParameterisedInstruction(Op::VectorLogVariation, result, variationId, birth));
+        return result;
+    }
+
     // A category map applied to a code. As with a mortality table, THE MAP IS NOT AN OPERAND: it is
     // copied into the block as a parameter of the instruction, and only the code is lowered.
     //
@@ -786,6 +825,11 @@ struct Lowerer final
         if (call.op == Op::VectorLogMu)
         {
             return this->lowerVectorLogMu(call.args);
+        }
+
+        if (call.op == Op::VectorLogVariation)
+        {
+            return this->lowerVectorLogVariation(call.args);
         }
 
         if (call.op == Op::MapLookup)

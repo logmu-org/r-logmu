@@ -15,8 +15,9 @@ list_lib(ns = NULL, parameters = TRUE, description = FALSE, package = FALSE)
 \arguments{
 \item{type}{The type of the item, one of \code{"base_table"},
 \code{"projection_table"}, \code{"mortality_table"}, \code{"category_map"},
-\code{"mortality"}, \code{"variable"}, \code{"categorical_variable"}, \code{"indicator"} and
-\code{"include"}. The object the constructor returns must be of this type.}
+\code{"mortality"}, \code{"variation"}, \code{"variable"}, \code{"categorical_variable"},
+\code{"indicator"} and \code{"include"}. The object the constructor returns must be
+of this type.}
 
 \item{ns}{A namespace. For \code{list_lib()}, \code{NULL} lists every namespace.}
 

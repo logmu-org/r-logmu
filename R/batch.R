@@ -33,7 +33,7 @@ batch_operations <- function() {
 batch_defaulted_arguments <- c("exp_data", "include", "weight", "val_relevance",
                                "val_distance", "breakdown", "test_mortality", "Z",
                                "settings", "overdispersion", "time_scale",
-                               "L_tolerance", "armijo", "max_iterations",
+                               "time_scale_override", "L_tolerance", "armijo", "max_iterations",
                                "max_halvings")
 
 # PAIRS THAT ARE ONE QUANTITY SAID TWO WAYS, so an analysis naming either half
@@ -43,9 +43,11 @@ batch_defaulted_arguments <- c("exp_data", "include", "weight", "val_relevance",
 #
 # `val_relevance` and `val_distance` are two spellings of the second weighting
 # factor. `test_mortality` and `Z` are the yardstick and the number it would be
-# used to work out.
+# used to work out. `time_scale` and `time_scale_override` are the coarsest
+# step allowed and the step itself.
 batch_paired_arguments <- list(c("val_relevance", "val_distance"),
-                               c("test_mortality", "Z"))
+                               c("test_mortality", "Z"),
+                               c("time_scale", "time_scale_override"))
 
 #' Run several analyses over one dataset in a single pass
 #'
@@ -78,9 +80,12 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' refuses a call that mentions a sibling's name rather than letting it resolve
 #' silently against something of the same name in your workspace.
 #'
-#' A batch runs over **one experience dataset**. Analyses may differ in
-#' `time_scale`, which is worth doing to see whether the integration interval
-#' moves the answer; a batch then makes one pass per distinct scale.
+#' A batch runs over **one experience dataset**. Analyses may differ in the
+#' integration interval they use, either because you gave them different values
+#' of `time_scale` or `time_scale_override`, which is worth doing to see whether
+#' the interval moves the answer, or because one analysis reads an object that
+#' declares a finer [time_scale()] than another's. A batch then makes one pass
+#' per distinct interval.
 #'
 #' @section Fits in a batch:
 #' [fit()] and [compare_models()] may be batched alongside [aev()]. The pass
@@ -102,13 +107,15 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' @param ... Named calls to **logmu** analyses: [aev()], [fit()] or
 #'   [compare_models()]. Each name becomes a name in the result and may not
 #'   begin with a dot.
-#' @param .exp_data,.include,.weight,.val_relevance,.val_distance,.breakdown,.test_mortality,.Z,.settings,.overdispersion,.time_scale,.L_tolerance,.armijo,.max_iterations,.max_halvings
+#' @param .exp_data,.include,.weight,.val_relevance,.val_distance,.breakdown,.test_mortality,.Z,.settings,.overdispersion,.time_scale,.time_scale_override,.L_tolerance,.armijo,.max_iterations,.max_halvings
 #'   Defaults for the analyses, each standing in for the argument of the same
 #'   name wherever an analysis does not supply its own, and ignored by an
 #'   analysis that has no such argument. `.val_relevance` and `.val_distance`
-#'   are two spellings of one quantity, as `.test_mortality` and `.Z` are two
-#'   ways of setting one scale, so only one of each pair may be given, and an
-#'   analysis naming either half of a pair takes neither default.
+#'   are two spellings of one quantity, `.test_mortality` and `.Z` are two
+#'   ways of setting one scale, and `.time_scale` and `.time_scale_override`
+#'   are two ways of setting the integration interval, so only one of each pair
+#'   may be given, and an analysis naming either half of a pair takes neither
+#'   default.
 #' @param .threads Worker threads for the whole batch. `0` asks for as many as
 #'   the machine reports.
 #' @returns A named list holding each analysis's own result, in the order
@@ -151,6 +158,7 @@ batch <- function(...,
                   .settings = NULL,
                   .overdispersion = NULL,
                   .time_scale = NULL,
+                  .time_scale_override = NULL,
                   .L_tolerance = NULL,
                   .armijo = NULL,
                   .max_iterations = NULL,
@@ -177,6 +185,7 @@ batch <- function(...,
     settings       = substitute(.settings),
     overdispersion = substitute(.overdispersion),
     time_scale     = substitute(.time_scale),
+    time_scale_override = substitute(.time_scale_override),
     L_tolerance    = substitute(.L_tolerance),
     armijo         = substitute(.armijo),
     max_iterations = substitute(.max_iterations),
@@ -369,14 +378,22 @@ batch_plan_aev <- function(given, caller, name) {
   batch_refuse_both(given, name, c("val_relevance", "val_distance"),
                     "They are two spellings of one quantity, so give either, not both.")
 
-  resolved <- resolve_settings(value("settings"), value("overdispersion"),
-                               value("time_scale"))
+  batch_refuse_both(given, name, c("time_scale", "time_scale_override"),
+                    "They are the coarsest step allowed and the step itself, so give either, not both.")
+
+  asts <- list(ast("mortality"), ast("weight"), ast("val_relevance"), ast("val_distance"))
+
+  # THE STEP THIS ANALYSIS RUNS AT, refined to what it integrates. Analyses
+  # whose steps differ are run in separate passes by `batch_run()`.
+  resolved <- refine_step(
+    resolve_settings(value("settings"), value("overdispersion"),
+                     value("time_scale"), value("time_scale_override")),
+    asts)
 
   list(
     exp_data          = exp_data,
     time_scale_clicks = resolved$time_scale_clicks,
-    plan              = aev_plan(ast("mortality"), ast("weight"),
-                                 ast("val_relevance"), ast("val_distance"),
+    plan              = aev_plan(asts[[1L]], asts[[2L]], asts[[3L]], asts[[4L]],
                                  value("include"), value("breakdown"),
                                  resolved$overdispersion)
   )
@@ -404,17 +421,30 @@ batch_fitting_inputs <- function(given, caller, name) {
                     "They are two spellings of one quantity, so give either, not both.")
   batch_refuse_both(given, name, c("test_mortality", "Z"),
                     "`Z` is the number a test mortality would be used to work out, so give either, not both.")
+  batch_refuse_both(given, name, c("time_scale", "time_scale_override"),
+                    "They are the coarsest step allowed and the step itself, so give either, not both.")
+
+  resolved <- resolve_settings(value("settings"), value("overdispersion"),
+                               value("time_scale"), value("time_scale_override"))
+  weight_ast <- ast("weight")
+  relevance_ast <- ast("val_relevance")
+  distance_ast <- ast("val_distance")
+  test <- fit_test_mortality(given[["test_mortality"]], is.null(given[["test_mortality"]]),
+                             value("Z"), caller)
 
   list(
     value = value,
     exp_data = exp_data,
-    resolved = resolve_settings(value("settings"), value("overdispersion"),
-                                value("time_scale")),
-    weight_ast = ast("weight"),
-    relevance_ast = ast("val_relevance"),
-    distance_ast = ast("val_distance"),
-    test = fit_test_mortality(given[["test_mortality"]], is.null(given[["test_mortality"]]),
-                              value("Z"), caller),
+
+    # THE STEP THE ANALYSIS RUNS AT, once the planner says what is fitted: one
+    # model, or every candidate of a comparison.
+    resolved_for = function(fitted) {
+      refine_step(resolved, fitted, weight_ast, relevance_ast, distance_ast, test$ast)
+    },
+    weight_ast = weight_ast,
+    relevance_ast = relevance_ast,
+    distance_ast = distance_ast,
+    test = test,
     test_expr = given[["test_mortality"]],
     include = value("include"),
     include_expr = given[["include"]],
@@ -440,14 +470,15 @@ batch_plan_fit <- function(given, caller, name) {
   ensure_is_model(model)
 
   inputs <- batch_fitting_inputs(given, caller, name)
+  resolved <- inputs$resolved_for(model)
 
   list(
     exp_data          = inputs$exp_data,
-    time_scale_clicks = inputs$resolved$time_scale_clicks,
+    time_scale_clicks = resolved$time_scale_clicks,
     plan              = fit_plan(model, inputs$include, inputs$include_expr,
                                  inputs$weight_ast, inputs$relevance_ast,
                                  inputs$distance_ast, inputs$test, inputs$test_expr,
-                                 inputs$Z, inputs$resolved,
+                                 inputs$Z, resolved,
                                  inputs$method(inputs$value("start")))
   )
 }
@@ -460,22 +491,25 @@ batch_plan_compare_models <- function(given, caller, name) {
   labels <- comparison_labels(models)
 
   inputs <- batch_fitting_inputs(given, caller, name)
+  resolved <- inputs$resolved_for(unname(models))
 
   list(
     exp_data          = inputs$exp_data,
-    time_scale_clicks = inputs$resolved$time_scale_clicks,
+    time_scale_clicks = resolved$time_scale_clicks,
     plan              = comparison_plan(models, labels, inputs$include,
                                         inputs$include_expr, inputs$weight_ast,
                                         inputs$relevance_ast, inputs$distance_ast,
                                         inputs$test, inputs$test_expr, inputs$Z,
-                                        inputs$resolved, inputs$method(NULL))
+                                        resolved, inputs$method(NULL))
   )
 }
 
 # ---- running ---------------------------------------------------------------
 
-# ONE CROSSING PER DISTINCT `time_scale`, since the time grid is a property of
-# the run rather than of a specification. Everything else about a batch is
+# ONE CROSSING PER DISTINCT STEP, since the time grid is a property of the run
+# rather than of a specification. Steps differ where the user gave different
+# values, and where one analysis reads an object declaring a finer scale than
+# another's. Everything else about a batch is
 # shared, which is the point of it: the columns are prepared once, and every
 # specification in a group is compiled and scheduled together.
 batch_run <- function(planned, element_names, threads) {

@@ -92,6 +92,7 @@ enum class Op : uint16_t
     VectorT,
     VectorDurn,
     VectorLogMu,
+    VectorLogVariation,
 
     // Finalisation -- collapse a time vector to a scalar
     Integrate,
@@ -210,6 +211,7 @@ constexpr std::array<OpInfo, static_cast<size_t>(Op::Count_)> opTable = {{
     {Op::VectorT,     "vector_t",    0, OpCategory::TimeVector, ResultRule::AlwaysVector, false, true},
     {Op::VectorDurn,  "vector_durn", 1, OpCategory::TimeVector, ResultRule::AlwaysVector, false, true},
     {Op::VectorLogMu, "vector_log_mu", 2, OpCategory::TimeVector, ResultRule::AlwaysVector, false, true},
+    {Op::VectorLogVariation, "vector_log_variation", 2, OpCategory::TimeVector, ResultRule::AlwaysVector, false, true},
 
     {Op::Integrate,   "integrate",   1, OpCategory::Finalise,   ResultRule::AlwaysDouble, false, true},
     {Op::DiedValue,   "died_value",  1, OpCategory::Finalise,   ResultRule::AlwaysDouble, false, true},

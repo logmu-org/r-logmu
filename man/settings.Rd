@@ -8,7 +8,11 @@
 \alias{print.logmu_settings}
 \title{Settings for an analysis}
 \usage{
-settings(overdispersion, time_scale = default_time_scale)
+settings(
+  overdispersion,
+  time_scale = default_time_scale,
+  time_scale_override = NULL
+)
 
 is_settings(x)
 
@@ -17,8 +21,11 @@ is_settings(x)
 \arguments{
 \item{overdispersion}{A single positive number. Required.}
 
-\item{time_scale}{The integration interval, as a \code{durationy} or a number of
-years. One of 1, 1/4, 1/12 or 1/60.}
+\item{time_scale}{The coarsest integration interval allowed, as a
+\code{durationy} or a number of years. One of 1, 1/4, 1/12 or 1/60.}
+
+\item{time_scale_override}{The integration interval itself, in the same
+forms and with the same four values. Give this or \code{time_scale}, not both.}
 
 \item{x}{An object.}
 
@@ -68,6 +75,22 @@ and adds more between them.
 
 Smaller is more accurate and costs proportionally more. The default of a
 quarter year is short enough to sample an annual mortality table sensibly.
+
+Every object declares the time scale it needs, read with \code{\link[=time_scale]{time_scale()}}, and
+a run needs the finest scale declared by anything it integrates. There are
+two ways to say what you want, and you give one or the other.
+\itemize{
+\item \code{time_scale} means 'at most'. The interval is the finer of this value and
+the scale the run needs. A run with a monthly \code{\link[=variation_table]{variation_table()}} uses 1/12
+under the default of a quarter, without a warning. This is the argument to
+use to capture the convexity of mortality within a year.
+\item \code{time_scale_override} means 'exactly'. The interval is this value, whatever
+the objects declare. It is for a quick answer, or for testing how far the
+interval moves a result.
+}
+
+Given directly to an analysis, either one replaces whichever of the two a
+\code{settings} object holds.
 }
 
 \examples{
@@ -83,4 +106,7 @@ try(settings(time_scale = 1))
 
 # And the time scale must be one of the four.
 try(settings(overdispersion = 2, time_scale = 0.5))
+
+# Exactly a year, whatever the objects in the run declare.
+settings(overdispersion = 2, time_scale_override = 1)
 }

@@ -12,6 +12,10 @@ cpp_slow_lookup_log_mu <- function(log_mu_matrix, x0_clicks, t0_clicks, b_clicks
   .Call(`_logmu_cpp_slow_lookup_log_mu`, log_mu_matrix, x0_clicks, t0_clicks, b_clicks, t_clicks)
 }
 
+cpp_slow_lookup_log_variation <- function(block, recurring, age_count, x0_clicks, t0_clicks, step_clicks, b_clicks, t_clicks) {
+  .Call(`_logmu_cpp_slow_lookup_log_variation`, block, recurring, age_count, x0_clicks, t0_clicks, step_clicks, b_clicks, t_clicks)
+}
+
 cpp_table_log_mu_series <- function(log_mu_matrix, x0_clicks, t0_clicks, b_clicks, t_clicks) {
   .Call(`_logmu_cpp_table_log_mu_series`, log_mu_matrix, x0_clicks, t0_clicks, b_clicks, t_clicks)
 }

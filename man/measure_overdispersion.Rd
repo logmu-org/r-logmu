@@ -16,6 +16,7 @@ measure_overdispersion(
   parameter_count,
   settings = NULL,
   time_scale = NULL,
+  time_scale_override = NULL,
   threads = cpp_veil_default_threads()
 )
 
@@ -43,10 +44,12 @@ cells. See \emph{Choosing the breakdown}.}
 \item{parameter_count}{The number of parameters fitted to this data to
 produce \code{mortality}. Required. See \emph{The parameter count}.}
 
-\item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{time_scale}. Any
-\code{overdispersion} it carries is not used.}
+\item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{time_scale} or
+\code{time_scale_override}. Any \code{overdispersion} it carries is not used.}
 
-\item{time_scale}{Given directly, this overrides \code{settings}.}
+\item{time_scale, time_scale_override}{The integration interval, as in
+\code{\link[=aev]{aev()}}. Give one or the other. Given directly, either replaces whichever
+\code{settings} holds.}
 
 \item{threads}{Worker threads to use. \code{0} asks for as many as the machine
 reports. Cannot change any answer.}

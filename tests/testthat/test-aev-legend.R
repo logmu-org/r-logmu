@@ -56,8 +56,21 @@ test_that("the four entries are the design's, in the design's order", {
   expect_true(is.expression(entries[[3]]))
   expect_identical(
     deparse(entries[[3]][[1]]),
-    "paste(pm, sigma, \" (~68%) confidence\")"
+    "paste(\"\" %+-% sigma, \" (~68%) confidence\")"
   )
+})
+
+test_that("the legend is labelled with the entries and not their source code", {
+
+  labels <- aev_legend_labels(TRUE)
+  expect_true(is.expression(labels))
+  expect_length(labels, 4L)
+  expect_identical(labels[[1]], "log A/E")
+  expect_true(is.call(labels[[3]]))
+
+  aev <- create_aev(A = c(1100, 40), E = c(1000, 50), V = c(1000, 50))
+  scale <- ggplot2::ggplot_build(ggplot2::autoplot(aev))$plot$scales$get_scales("shape")
+  expect_identical(scale$get_labels(), as.list(labels))
 })
 
 test_that("the residual entry goes when the residual panel does", {

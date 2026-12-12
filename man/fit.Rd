@@ -23,6 +23,7 @@ fit(
   settings = NULL,
   overdispersion = NULL,
   time_scale = NULL,
+  time_scale_override = NULL,
   start = NULL,
   L_tolerance = default_L_tolerance,
   armijo = default_armijo,
@@ -66,10 +67,15 @@ See Details.}
 of a \code{test_mortality} rather than as well as one.}
 
 \item{settings}{A \code{\link[=settings]{settings()}} object carrying \code{overdispersion} and
-\code{time_scale}.}
+\code{time_scale} or \code{time_scale_override}.}
 
-\item{overdispersion, time_scale}{Given directly, these override the
-\code{settings}.}
+\item{overdispersion}{Given directly, this replaces the one in \code{settings}.}
+
+\item{time_scale, time_scale_override}{The integration interval: \code{time_scale}
+is the coarsest allowed, and is refined to the scale the model, the weights
+and the test mortality declare, while \code{time_scale_override} is the interval
+itself. Give one or the other. Given directly, either replaces whichever
+\code{settings} holds. See \code{\link[=settings]{settings()}}.}
 
 \item{start}{Starting coefficients, one per model term. Defaults to zeros.}
 
@@ -93,6 +99,7 @@ abandoned.}
 \value{
 \code{fit()} returns a \code{fit}, whose fields are \code{beta}, \code{mortality} (the fitted
 model as a \code{mortality}), \code{variance}, \code{L}, \code{p}, \code{L_P}, \code{Z}, \code{overdispersion},
+\code{time_scale} (the integration interval the fit used, as a \code{durationy}),
 \code{population} (the population and test-mortality numbers \code{print()} reports),
 \code{arguments} (the include, weight and relevance the fit was run with, kept so
 that \code{\link[=diagnose]{diagnose()}} can reuse them), \code{labels} (what was written for the include,

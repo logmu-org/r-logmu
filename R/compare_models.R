@@ -90,9 +90,15 @@ comparison_class <- "model_comparison"
 #' @param Z The \eqn{Z} scale as a single positive number, given instead
 #'   of a `test_mortality` rather than as well as one.
 #' @param settings A [settings()] object carrying `overdispersion` and
-#'   `time_scale`.
-#' @param overdispersion,time_scale Given directly, these override the
-#'   `settings`.
+#'   `time_scale` or `time_scale_override`.
+#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param time_scale,time_scale_override The integration interval: `time_scale`
+#'   is the coarsest allowed, and is refined to the scale the run needs, while
+#'   `time_scale_override` is the interval itself. Give one or the other. Given
+#'   directly, either replaces whichever `settings` holds. Every candidate is
+#'   fitted at one interval, the finest needed by any candidate, by the weights
+#'   or by the test mortality, so that their \eqn{L_{\mathrm{P}}} values come
+#'   from one integration grid. See [settings()].
 #' @param L_tolerance The convergence tolerance, as a gain in \eqn{L}.
 #' @param armijo The fraction of the linearly predicted gain a damped step must
 #'   actually deliver to be accepted.
@@ -107,6 +113,8 @@ comparison_class <- "model_comparison"
 #' ranking, best first, with columns `L_P`, `L`, `p`, `k` and `status`), `fits` (the `fit` of each candidate,
 #' in the same order, `NULL` where one failed), `failures` (the diagnosis of each
 #' failure, named, empty where there were none), `Z`, `overdispersion`,
+#' `time_scale` (the integration interval every candidate was fitted at, as a
+#' `durationy`),
 #' `population` (the population and test-mortality numbers the header reports),
 #' `arguments` (what the comparison was run with, for [diagnose()])
 #' and `labels` (what was written for the include, the weight and the test
@@ -167,6 +175,7 @@ compare_models <- function(exp_data,
                            settings = NULL,
                            overdispersion = NULL,
                            time_scale = NULL,
+                           time_scale_override = NULL,
                            L_tolerance = default_L_tolerance,
                            armijo = default_armijo,
                            max_iterations = default_max_iterations,
@@ -177,7 +186,7 @@ compare_models <- function(exp_data,
   if (missing(models)) stop("`models` is required.", call. = FALSE)
   labels <- comparison_labels(models)
 
-  resolved <- resolve_settings(settings, overdispersion, time_scale)
+  resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
   # CAPTURED FROM THE CALLER'S FRAME, exactly as `fit()` does it and for the same
   # reason: `substitute()` on an unsupplied argument yields its default, so a
@@ -187,6 +196,13 @@ compare_models <- function(exp_data,
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
   test <- fit_test_mortality(substitute(test_mortality), missing(test_mortality), Z, caller)
+
+  # ONE STEP FOR EVERY CANDIDATE, the finest any of them needs. Candidates
+  # fitted at different steps would have `L_P` values from different
+  # integration grids, and the ranking would compare the grids as well as the
+  # models.
+  resolved <- refine_step(resolved, unname(models), weight_ast, relevance_ast,
+                          distance_ast, test$ast)
 
   plan <- comparison_plan(models, labels, include, substitute(include), weight_ast,
                           relevance_ast, distance_ast, test, substitute(test_mortality),
@@ -371,6 +387,7 @@ new_comparison <- function(runs, models, labels, Z, overdispersion, L_tolerance,
          failures = failures,
          Z = Z,
          overdispersion = overdispersion,
+         time_scale = durationy_from_clicks(arguments$time_scale_clicks),
          population = population,
          arguments = arguments,
          labels = call_labels),
@@ -460,6 +477,7 @@ summary.model_comparison <- function(object, ...) {
       population = object$population,
       Z = object$Z,
       overdispersion = object$overdispersion,
+      time_scale = object$time_scale,
       max_L_P = comparison_best_L_P(object),
       table = comparison_shown_table(object),
       fits = lapply(object$fits, summary),

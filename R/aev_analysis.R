@@ -11,7 +11,12 @@
 # otherwise handed. `overdispersion` has NO default at any level -- if neither
 # the call nor a `settings` supplies it, that is an error rather than an
 # assumption. See `settings()` for why.
-resolve_settings <- function(settings, overdispersion, time_scale) {
+#
+# THE STEP COMES BACK AS THE USER'S CHOICE, NOT YET THE RUN'S. It is
+# `time_scale_clicks` and whether that is exact; `refine_step()` then turns it
+# into the step the run uses, once the caller knows what the run integrates.
+resolve_settings <- function(settings, overdispersion, time_scale,
+                             time_scale_override = NULL) {
   if (!is.null(settings)) ensure_is_settings(settings)
 
   overdispersion <- overdispersion %||% settings$overdispersion
@@ -20,16 +25,13 @@ resolve_settings <- function(settings, overdispersion, time_scale) {
          "object that carries it.", call. = FALSE)
   }
 
-  clicks <- if (!is.null(time_scale)) {
-    time_scale_clicks(time_scale)
-  } else if (!is.null(settings)) {
-    settings$time_scale_clicks
-  } else {
-    time_scale_clicks(default_time_scale)
-  }
+  step <- resolve_step(
+    settings, time_scale, time_scale_override,
+    fallback = list(clicks = time_scale_clicks(default_time_scale), exact = FALSE))
 
   list(overdispersion = check_overdispersion(overdispersion),
-       time_scale_clicks = clicks)
+       time_scale_clicks = step$clicks,
+       time_scale_exact = step$exact)
 }
 
 # The columns as the engine wants them: a plain named list, with the data.frame
@@ -155,8 +157,13 @@ aev_element_include <- function(population, element) {
 #' @param breakdown An `include` or [includes()] dividing the population into
 #'   groups. `NULL` gives a single ungrouped result.
 #' @param settings A [settings()] object supplying `overdispersion` and
-#'   `time_scale`.
-#' @param overdispersion,time_scale Given directly, these override `settings`.
+#'   `time_scale` or `time_scale_override`.
+#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param time_scale,time_scale_override The integration interval: `time_scale`
+#'   is the coarsest allowed, and is refined to the scale `mortality` and the
+#'   weights declare, while `time_scale_override` is the interval itself. Give
+#'   one or the other. Given directly, either replaces whichever `settings`
+#'   holds. See [settings()].
 #' @param threads Worker threads to use. `0` asks for as many as the machine
 #'   reports. Cannot change any answer.
 #' @returns An `aev` with one record per breakdown element, or one record if
@@ -195,6 +202,7 @@ aev <- function(exp_data,
                 settings = NULL,
                 overdispersion = NULL,
                 time_scale = NULL,
+                time_scale_override = NULL,
                 threads = cpp_veil_default_threads()) {
 
   ensure_is_exp_data(exp_data)
@@ -203,7 +211,7 @@ aev <- function(exp_data,
     stop("`mortality` is required.", call. = FALSE)
   }
 
-  resolved <- resolve_settings(settings, overdispersion, time_scale)
+  resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
   # CAPTURED FROM THE CALLER'S FRAME, both of them, because these are pronoun
   # expressions rather than values. `missing()` rather than testing the value:
@@ -212,11 +220,13 @@ aev <- function(exp_data,
   # mean the same thing here, which is why they are treated together.
   caller <- parent.frame()
   mortality_ast <- it_capture(substitute(mortality), caller)
+  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
+  distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
 
-  plan <- aev_plan(mortality_ast,
-                   aev_optional_ast(substitute(weight), missing(weight), caller),
-                   aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller),
-                   aev_optional_ast(substitute(val_distance), missing(val_distance), caller),
+  resolved <- refine_step(resolved, mortality_ast, weight_ast, relevance_ast, distance_ast)
+
+  plan <- aev_plan(mortality_ast, weight_ast, relevance_ast, distance_ast,
                    include, breakdown, resolved$overdispersion)
 
   run <- cpp_veil_run(
