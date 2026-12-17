@@ -1,0 +1,237 @@
+---
+title: "Load data"
+description: "Turn raw membership records into mortality experience data in R with logmu: births, deaths, entries and exits as points in time, and checks on bad records."
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Load data}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(logmu)
+library(datey)
+```
+
+**logmu** works from records of individuals, and `exp_data()` needs four columns
+in them:
+
+- `birth` is the date of birth,
+- `E2R_start` and `E2R_end` are when the individual came into and went out of
+observation ('E2R' is short for exposed to risk), and
+- `E2R_died` is whether they died at `E2R_end`.
+
+A column called `identity`, which says who each record is about, is optional but
+worth having. Any other columns are yours to name. This article gets there from the sort of
+extract an administrator might send.
+
+## The raw records
+
+The extract here has six people in it. Everyone has a status, and those who are
+no longer in the scheme have the date they left or died.
+
+```{r raw}
+raw <- read.csv(na.strings = "", text = "
+id,born,joined,ended,status,sex,pension
+1,1950-03-02,2012-01-01,,active,F,9000
+2,1944-11-20,2016-05-14,2019-08-03,left,M,4100
+3,1938-07-09,2009-04-01,2018-02-11,died,M,12500
+4,1960-01-01,2010-01-01,2013-06-30,left,F,700
+5,1941-05-17,2006-10-01,2021-03-08,died,F,6200
+6,1947-09-30,2011-02-01,,active,M,15800
+")
+raw
+```
+
+The dates are text in ISO format, which **datey** reads directly. It also takes
+R's own `Date`, so convert other formats first, for instance with
+`as.Date("02/03/1950", format = "%d/%m/%Y")`.
+
+## Days become points in time
+
+A date in an extract is a whole day, but `exp_data()` needs a point in time, so
+you have to say whereabouts in the day each event falls. **datey** has a
+function for each choice:
+
+- Births and deaths go in the middle of the day, using `mid_day()`. The time is
+unknown, and midday is right on average.
+- People who join are observed from the start of their first day, using
+`start_day()`.
+- People who leave are observed until the end of their last day, using
+`end_day()`. If your extract gives the first day on which they were *not* a
+member then use `start_day()` instead.
+
+Those still active have no end date. They are observed to the end of the
+experience period, which here is the five years from the start of 2015 to the
+start of 2020.
+
+```{r convert}
+exp_start <- datey(2015)
+exp_end <- datey(2020)
+
+died <- raw$status == "died"
+active <- raw$status == "active"
+
+ended <- end_day(raw$ended)
+ended[died] <- mid_day(raw$ended[died])
+ended[active] <- exp_end
+```
+
+Only those with a status of active are given `exp_end`. It is tempting to fill
+in every missing date that way, but then somebody who died on an unknown date
+would be recorded as dying at the very end of the period.
+
+## Create the experience data
+
+A column that puts people into groups, such as `sex` here, has to be encoded
+before you can analyse by it. List the values it may take with `categorical()`
+and pass that to `encode()`, which stops if it meets a value you have not
+listed. Any other text, such as a name or a reference, can
+stay as it is.
+
+```{r build}
+sexes <- categorical(labels = c("F", "M"))
+
+experience <- exp_data(
+  data.frame(
+    birth = mid_day(raw$born),
+    E2R_start = start_day(raw$joined),
+    E2R_end = ended,
+    E2R_died = died,
+    identity = raw$id,
+    sex = encode(raw$sex, sexes),
+    pension = raw$pension
+  ),
+  exp_start = exp_start,
+  exp_end = exp_end
+)
+experience
+```
+
+`exp_data()` has trimmed the records to the experience period, so there was no
+need to do it beforehand:
+
+- Anyone who joined before 2015 is observed from the start of 2015.
+- Person 4 left in 2013 and has gone, because none of their membership falls in
+the period.
+- Person 5 died in 2021. They were alive at the end of the period, so they are in
+the data as a survivor.
+
+## Count each person once
+
+Duplicates are hard to notice, because they have little effect on A/E. But they
+make confidence intervals too narrow and lead you to overfit models.
+
+If there is an `identity` column then `exp_data()` checks it. A person may have
+more than one record, for instance if they left and came back, but the records
+cannot overlap in time. Suppose that the extract has a row for each pension and
+person 3 has two of them:
+
+```{r duplicate, error = TRUE}
+twice <- c(1:6, 3)
+
+exp_data(
+  data.frame(
+    birth = mid_day(raw$born[twice]),
+    E2R_start = start_day(raw$joined[twice]),
+    E2R_end = ended[twice],
+    E2R_died = died[twice],
+    identity = raw$id[twice]
+  ),
+  exp_start = exp_start,
+  exp_end = exp_end
+)
+```
+
+The remedy here is to combine the two rows into one with the total pension.
+**logmu** leaves that to you, because the rows may disagree about other things.
+
+Use something that identifies the person across the whole extract, such as a
+national identifier, and not a reference number for the pension. If you do not
+have one then you will need to match people yourself, for instance on name, date
+of birth and sex.
+
+## Choose the experience period
+
+The period must be one over which the records are complete at both ends.
+
+If deaths before some date were never carried over, say because the administrator
+changed systems, then the survivors are still there and the dead are not.
+Mortality before that date will look too light. Start the period after it.
+
+Recent deaths can be missing too, because it takes time for them to be reported.
+End the period some months before the date of the extract.
+
+## When a record is wrong
+
+`exp_data()` stops if a record does not make sense, and says which rows to look
+at. Suppose person 3's date of death is missing:
+
+```{r missing, error = TRUE}
+ended_missing <- ended
+ended_missing[3] <- NA_datey_
+
+exp_data(
+  data.frame(
+    birth = mid_day(raw$born),
+    E2R_start = start_day(raw$joined),
+    E2R_end = ended_missing,
+    E2R_died = died
+  ),
+  exp_start = exp_start,
+  exp_end = exp_end
+)
+```
+
+It also stops if someone's observation ends before it starts, or starts before
+they were born:
+
+```{r unborn, error = TRUE}
+born <- mid_day(raw$born)
+born[2] <- mid_day("2044-11-20")
+
+exp_data(
+  data.frame(
+    birth = born,
+    E2R_start = start_day(raw$joined),
+    E2R_end = ended,
+    E2R_died = died
+  ),
+  exp_start = exp_start,
+  exp_end = exp_end
+)
+```
+
+Other mistakes will get through. `summary(experience)` lists features that often
+come from how the data was recorded, such as too many births on 1 January or too
+few deaths in the last few months, and `autoplot(experience)` charts them. See
+`?data_findings` for what each one means.
+
+## Valuation data
+
+Valuation data describes the individuals at a single date, so it has a `birth`
+column but none of the `E2R_` ones. Use `val_data()` to create it:
+
+```{r valuation}
+val_data(
+  data.frame(
+    birth = mid_day(raw$born[active]),
+    sex = encode(raw$sex[active], sexes),
+    pension = raw$pension[active]
+  ),
+  as_at = datey(2022)
+)
+```
+
+If you want the people in your experience data who were alive at some date then
+`val_from_exp_data()` will pick them out.
+
+With the data loaded, [Fit a model](A020-fit-a-model.html) shows how to compare
+it with a mortality and fit a model to it.

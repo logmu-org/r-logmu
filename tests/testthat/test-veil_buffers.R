@@ -21,7 +21,7 @@
 # started from to within a couple of units in the last place. That gives a chain of any length an
 # answer that can be written down.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

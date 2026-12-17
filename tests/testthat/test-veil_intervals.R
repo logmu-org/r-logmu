@@ -10,7 +10,7 @@
 #
 # Intervals are in each node's OWN units, so a datey or durationy node reports CLICKS, not years.
 
-clicks_per_year <- 534360
+clicks_per_year <- 350640
 
 # A dataset's columns must all be the same length, as they would be in a data frame.
 cols <- list(

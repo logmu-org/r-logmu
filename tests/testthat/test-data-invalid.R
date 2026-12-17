@@ -199,7 +199,7 @@ test_that("invalid exp_data and val_data", {
   exp_cols_special_name_off_case_B <- list(
     birth = birth_4,
     pension = double_len_4,
-    UID = double_len_4,
+    IDENTITY = double_len_4,
     E2R_start = E2R_start_4, E2R_end = E2R_end_4, E2R_died = E2R_died_4,
     x = text_len_4
   )
@@ -224,14 +224,14 @@ test_that("invalid exp_data and val_data", {
   exp_cols_illegal_name_.BIRTH <- list(
     birth = birth_4,
     .BIRTH = double_len_4,
-    uid = double_len_4,
+    identity = double_len_4,
     E2R_start = E2R_start_4, E2R_end = E2R_end_4, E2R_died = E2R_died_4,
     x = text_len_4
   )
   exp_cols_illegal_name_.E2R <- list(
     birth = birth_4,
     E2R = double_len_4,
-    uid = double_len_4,
+    identity = double_len_4,
     E2R_start = E2R_start_4, E2R_end = E2R_end_4, E2R_died = E2R_died_4,
     x = text_len_4
   )

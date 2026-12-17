@@ -27,7 +27,7 @@
 # assertion below would pass just as happily with the block index hard-wired to zero. They differ in
 # mortality, in weight and in include, so each of the three ways a spec can vary is covered.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

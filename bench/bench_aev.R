@@ -106,7 +106,7 @@ if (!logmu:::cpp_build_optimised() || !logmu:::cpp_build_asserts_disabled()) {
     call. = FALSE)
 }
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 
 # ---------------------------------------------------------------- the portfolio
 

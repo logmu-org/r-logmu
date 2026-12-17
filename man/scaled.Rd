@@ -22,11 +22,17 @@ A \code{base_table}.
 \code{q_scaled()} multiplies the \eqn{q_x} of a base table by a scaling factor
 and \code{mu_scaled()} multiplies its \eqn{\mu_x}.
 
-A base table holds only \eqn{\log\mu_x}, so \code{q_scaled()} reads each
-\eqn{\mu_x} as the integral of \eqn{\mu} over the year, i.e. it works with
-\eqn{q_x = 1 - \exp(-\mu_x)}, and converts back the same way. There is no
-convexity adjustment either way, so a scaling factor of 1 gives back the
-original table. A scaled \eqn{q} is capped at \eqn{1 - u}, where \eqn{u}
+In logmu \eqn{q} is defined at a point, by
+\eqn{1 - q_x = \exp(-\mu_x)}{1 - q_x = exp(-mu_x)}.
+So for a scaling factor \eqn{s}, \code{q_scaled()} gives
+\deqn{\mu'_x = -\log\big\{1 - s\,[1 - \exp(-\mu_x)]\big\}}{mu'_x = -log(1 - s (1 - exp(-mu_x)))}
+This \eqn{q} equals the probability of death over a year of age only if
+\eqn{\mu} is constant over that year. It is not the published annual
+\eqn{q} that \code{\link[=base_table]{base_table()}} reads in, which is converted to \eqn{\mu}
+allowing for convexity.
+
+A scaling factor of 1 gives back the original table apart from rounding.
+A scaled \eqn{q} is capped at \eqn{1 - u}, where \eqn{u}
 is half the machine epsilon, so that a scaling that would push \eqn{q} to 1
 or more at the oldest ages gives a very large but finite \eqn{\mu}.
 

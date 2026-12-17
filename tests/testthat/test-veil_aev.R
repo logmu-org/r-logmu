@@ -24,7 +24,7 @@
 # Exposures are whole quarters, so there is no short final interval and none of the half-click
 # rounding test-veil_time.R has to allow for.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

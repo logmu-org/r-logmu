@@ -284,8 +284,8 @@ veil::TypeFull categoryTypeOf(const veil::DomainTable& domains, int domain)
 // differs, and it is the R class that distinguishes them -- which matters once the type rules bite,
 // since `datey - datey` is a durationy and `datey + datey` is nonsense.
 //
-// A bare integer with no class is a count, and becomes a double: raw integer is not a veil type
-// (integer columns are rejected precisely because count-versus-category is ambiguous).
+// A bare integer with no class is a number, and becomes a double: raw integer is not a veil type. An
+// integer column is read the same way (see rColumnType).
 //
 // AN ENCODED CATEGORY IS A CODE OF ITS DOMAIN, written in by `encode()` in a constant sub-expression.
 // Code 0 is refused: an invalid value written into an expression could only be compared, and the way
@@ -839,6 +839,11 @@ CrossingDomains buildDomains(cpp11::list columns)
 // column is not refused here, because a dataset may carry text it never uses -- an identifier, a name
 // -- and validation is lazy. An expression that refers to one is refused by passEncodeText, which says
 // to encode it.
+//
+// A BARE INTEGER IS A NUMBER (ruled 2026-12-16). R makes integer columns unasked, read.csv() among
+// others, and a category has its own encoded type, so an integer with no class cannot be mistaken for
+// one. An integer of some other class is still refused, since its values are in units veil does not
+// know.
 veil::TypeFull rColumnType(SEXP column, const std::string& name, const CrossingDomains& crossing, size_t index)
 {
     if (isEncodedCategory(column))
@@ -856,8 +861,8 @@ veil::TypeFull rColumnType(SEXP column, const std::string& name, const CrossingD
             if (Rf_inherits(column, "durationy")) { return veil::TypeFull::createDurationy(); }
             if (Rf_inherits(column, "datey")) { return veil::TypeFull::createDatey(); }
             if (Rf_inherits(column, "factor")) { return veil::TypeFull::createText(); }
-            cpp11::stop("Column `%s` is a bare integer; integer columns are not readable "
-                        "(count versus category is ambiguous).", name.c_str());
+            if (!Rf_isObject(column)) { return veil::TypeFull::createDouble(); }
+            cpp11::stop("Column `%s` is an integer of a class that logmu cannot read.", name.c_str());
         }
     }
     cpp11::stop("Column `%s` has type '%s', which veil cannot read.", name.c_str(),
@@ -884,7 +889,7 @@ cpp11::strings columnNamesOf(cpp11::list columns)
 }
 
 // Materialises one R column into a ColumnSet: a zero-copy view for the types that need no copy, a
-// converted buffer for a logical. The view points into R's memory, so `column` must stay protected
+// converted buffer for a logical or a bare integer. The view points into R's memory, so `column` must stay protected
 // for as long as the set is read. Returns the id of the added column.
 veil::ColumnId readColumn(
     veil::ColumnSet& set,
@@ -896,7 +901,21 @@ veil::ColumnId readColumn(
     switch (type.type)
     {
         case veil::Type::Double:
-            return set.addView(name, type, REAL(column), count);
+        {
+            if (TYPEOF(column) != INTSXP) { return set.addView(name, type, REAL(column), count); }
+
+            // A bare integer. Every int is exact as a double, and R's missing integer, which is
+            // INT_MIN underneath, becomes the NaN that marks a missing double.
+            auto values = std::make_unique<double[]>(count);
+            const int* raw = INTEGER(column);
+            for (size_t i = 0; i < count; ++i)
+            {
+                values[i] = raw[i] == NA_INTEGER
+                    ? std::numeric_limits<double>::quiet_NaN()
+                    : static_cast<double>(raw[i]);
+            }
+            return set.addDoubles(name, std::move(values), count);
+        }
         case veil::Type::Datey:
         case veil::Type::Durationy:
             return set.addView(name, type, INTEGER(column), count);

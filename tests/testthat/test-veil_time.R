@@ -22,7 +22,7 @@
 # width of that final interval, it applies to one interval however many there are, and the test
 # below states it as a bound rather than pretending it is not there.
 
-clicks_per_year <- 534360
+clicks_per_year <- 350640
 quarter <- clicks_per_year / 4
 
 # Clicks in, clicks out: the exposures are built by integer arithmetic so that no test value depends
@@ -33,7 +33,7 @@ start_clicks <- c(2010, 2010, 2011) * clicks_per_year
 end_clicks <- c(
   2013 * clicks_per_year,                                    # exactly 12 quarters
   2010 * clicks_per_year + 12 * quarter + clicks_per_year / 10, # 12 quarters and a short tail
-  2011 * clicks_per_year + clicks_per_year / 8               # shorter than one interval
+  2011 * clicks_per_year + clicks_per_year / 8 + 1           # shorter than one interval, and an odd span
 )
 
 cols <- list(
@@ -87,7 +87,7 @@ test_that("a finer interval cuts the same exposure into more slots", {
 test_that("an unsupported interval is refused", {
   # A CLICK COUNT THAT IS NOT ONE OF THE FOUR, and 7 in particular: it is what a call site left
   # behind by the rename to clicks would pass, having meant seven intervals a year. Seven clicks is
-  # about two minutes, so without this guard the answer would be wrong and entirely plausible.
+  # about ten minutes, so without this guard the answer would be wrong and entirely plausible.
   expect_error(integrate_of(it_ast(~ 1), 7L), "1, 1/4, 1/12 or 1/60")
 
   # The old spelling is refused for the same reason, which is the point of the guard.

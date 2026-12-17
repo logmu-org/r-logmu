@@ -114,6 +114,9 @@ as_at <- function(x) {
 #' A `count` column is optional. If present it must be numeric, non-negative
 #' and finite. Rows with a nil count are dropped.
 #'
+#' An `identity` column is optional. It says who each record is about, so that
+#' **logmu** can check that nobody is counted twice. See the section below.
+#'
 #' Experience data must also contain (and valuation data must *not* contain)
 #' - `E2R_start` and `E2R_end` date columns, and
 #' - an `E2R_died` logical column.
@@ -126,10 +129,38 @@ as_at <- function(x) {
 #' - at the record level, `E2R_start` cannot be after `E2R_end` and if they are
 #' the same then `E2R_died` must be false.
 #'
+#' It is also an error if `birth` is after `E2R_start`.
+#'
+#' Where a value is at fault the error gives the rows it is in, counted in
+#' `columns` as supplied.
+#'
 #' The experience data is trimmed to the experience period, i.e.
 #' it is guaranteed that
 #' `E2R_start` is not before `exp_start` and `E2R_end` is not after `exp_end`.
 #' Records with empty E2Rs after trimming are dropped.
+#'
+#' @section Identity:
+#' Counting the same person twice does not stand out, because it has little
+#' effect on A/E. But it makes confidence intervals too narrow and model
+#' selection too ready to accept a covariate.
+#'
+#' `identity` identifies the person and not the record. It can be numbers, text,
+#' a factor or an encoded category, and it must be unique to the person across
+#' the data. No value can be missing, which includes empty text and an invalid
+#' category. If there is a `count` column then it must be 1 throughout, because a
+#' record of several people is not about any one of them.
+#'
+#' In experience data a person may have more than one record, for instance if they
+#' left and came back. It is an error if two records with the same `identity`
+#' - have E2Rs that overlap within the experience period,
+#' - have an E2R after the person died, or
+#' - have different values of `birth`.
+#'
+#' In valuation data a person can have only one record.
+#'
+#' **logmu** does not combine records for you, because what to do if they
+#' disagree is a matter of judgement. Somebody with two pensions usually needs
+#' one record with the total.
 #'
 #' @param columns The list of columns (which includes things like `data.frame`
 #' and `tibble`) to convert to an `exp_data` or `val_data`.
@@ -143,7 +174,10 @@ as_at <- function(x) {
 #' `factor`, `datey`, `durationy`, `categorical_encoded` or `naxp_encoded`):
 #' `"error"` (the default) rejects them,
 #' `"warn"` keeps them with a warning, and `"ignore"` keeps them silently. The
-#' special columns (`birth`, the `E2R_*` columns, `count`) are always checked.
+#' special columns (`birth`, the `E2R_*` columns, `count`, `identity`) are always
+#' checked.
+#' An `integer` column is read as ordinary numbers. A column that stands for a
+#' category has to be encoded before it can be used (see [encode()]).
 #' @returns An `exp_data` or `val_data`.
 #' @name exp_and_val_data
 NULL
@@ -198,7 +232,15 @@ val_from_exp_data <- function(exp_data, as_at = NULL) {
   columns[["E2R_died"]] <- NULL
 
   # mask = t in [a,b) or t == b and alive
-  keep <- (start <= as_at & as_at < end) | (as_at == end & !died)
+  observed <- start <= as_at & as_at < end
+  ended <- as_at == end & !died
+  identity <- columns[["identity"]]
+  if (!is.null(identity)) {
+    # Somebody whose next record starts as this one ends is in the next one.
+    person <- person_codes(identity)
+    ended <- ended & !(person %in% person[observed])
+  }
+  keep <- observed | ended
   columns <- lapply(columns, function(x) {
     result <- x[keep]
     attributes(result) <- attributes(x)
@@ -245,6 +287,8 @@ NULL
 new_exp_data <- function(columns, exp_start, exp_end, new_col_name = NULL,
                          on_unreadable = "error") {
 
+  original_count <- if (typeof(columns) == "list") unclass(columns)[["count"]]
+
   columns <- process_data_columns(
     columns,
     is_exp = TRUE,
@@ -261,16 +305,34 @@ new_exp_data <- function(columns, exp_start, exp_end, new_col_name = NULL,
   if (exp_start >= exp_end)
     stop("There must be a non-zero time period between `exp_start` and `exp_end`.", call. = FALSE)
 
+  # Rows with a nil count have been dropped by now, so an error has to translate
+  # back to the rows the user supplied.
+  row_numbers <- seq_along(columns[["birth"]])
+  if (length(original_count) > length(row_numbers)) row_numbers <- which(original_count > 0)
+
+  E2R_as_supplied <- columns[c("E2R_end", "E2R_died")]
+
+  if (is.null(new_col_name) || new_col_name %in% c("birth", "E2R_start")) {
+    unborn <- columns[["birth"]] > columns[["E2R_start"]]
+    if (any(unborn))
+      stop("Invalid E2Rs -- it is an error if `birth` is after `E2R_start`: see ",
+           describe_rows(unborn, row_numbers), ".", call. = FALSE)
+  }
+
   if (is.null(new_col_name) || new_col_name %in% c("E2R_start","E2R_end","E2R_died")) {
 
     E2R_start <- columns[["E2R_start"]]
     E2R_end <- columns[["E2R_end"]]
     E2R_died <- columns[["E2R_died"]]
 
-    if (any(E2R_start > E2R_end))
-      stop("Invalid E2Rs -- it is an error if `E2R_start` is after `E2R_end`.", call. = FALSE)
-    if (any(E2R_start == E2R_end & E2R_died))
-      stop("Invalid E2Rs -- it is an error if `E2R_start` is the same as `E2R_end` and `E2R_died` is true.", call. = FALSE)
+    reversed <- E2R_start > E2R_end
+    if (any(reversed))
+      stop("Invalid E2Rs -- it is an error if `E2R_start` is after `E2R_end`: see ",
+           describe_rows(reversed, row_numbers), ".", call. = FALSE)
+    died_at_start <- E2R_start == E2R_end & E2R_died
+    if (any(died_at_start))
+      stop("Invalid E2Rs -- it is an error if `E2R_start` is the same as `E2R_end` and `E2R_died` is true: see ",
+           describe_rows(died_at_start, row_numbers), ".", call. = FALSE)
 
     new_E2R_start <- ifelse(E2R_start >= exp_start, E2R_start, exp_start)
     keep_end <- E2R_end <= exp_end # <= not < because we want to retain deaths at end of E2R
@@ -285,8 +347,17 @@ new_exp_data <- function(columns, exp_start, exp_end, new_col_name = NULL,
     columns[["E2R_end"]] <- new_E2R_end
     columns[["E2R_died"]] <- new_E2R_died
 
+  }
+
+  # Here because the records dropped below may include the death of somebody who
+  # is in another record.
+  if (is.null(new_col_name) || new_col_name %in% identity_depends_on)
+    check_exp_identity(columns, E2R_as_supplied, exp_start, row_numbers)
+
+  if (is.null(new_col_name) || new_col_name %in% c("E2R_start","E2R_end","E2R_died")) {
+
     # Remove E2Rs that have been made empty (or improper) by the above trimming
-    has_E2R <- new_E2R_start < new_E2R_end
+    has_E2R <- columns[["E2R_start"]] < columns[["E2R_end"]]
     if (!all(has_E2R)) {
       columns <- lapply(columns, function(x) {
         result <- x[has_E2R]
@@ -302,6 +373,9 @@ new_exp_data <- function(columns, exp_start, exp_end, new_col_name = NULL,
 
 new_val_data <- function(columns, as_at, new_col_name = NULL,
                          on_unreadable = "error") {
+
+  original_count <- if (typeof(columns) == "list") unclass(columns)[["count"]]
+
   columns <- process_data_columns(
     columns,
     is_exp = FALSE,
@@ -311,6 +385,11 @@ new_val_data <- function(columns, as_at, new_col_name = NULL,
 
   if (!is_single_valid_datey(as_at))
     stop("`as_at` must be a single valid `datey`.", call. = FALSE)
+
+  row_numbers <- seq_along(columns[["birth"]])
+  if (length(original_count) > length(row_numbers)) row_numbers <- which(original_count > 0)
+  if (is.null(new_col_name) || new_col_name %in% identity_depends_on)
+    check_val_identity(columns, row_numbers)
 
   structure(columns, class = val_data_class, as_at = as_at, row.names = c(NA_integer_, -length(columns$birth)))
 }
@@ -343,7 +422,7 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
 
   common_len <- NULL
 
-  special_names_LC <- c("birth", "e2r_start", "e2r_end", "e2r_died", "count", "uid")
+  special_names_LC <- c("birth", "e2r_start", "e2r_end", "e2r_died", "count", "identity")
   illegal_names_LC <- "e2r"
 
   for (i in seq_along(columns)) {
@@ -364,7 +443,7 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
     else if (col_name == "E2R_end") seen_E2R_end <- TRUE
     else if (col_name == "E2R_died") seen_E2R_died <- TRUE
     else if (col_name == "count") seen_count <- TRUE
-    else if (col_name != "uid"){
+    else if (col_name != "identity"){
       lower_col_name <- tolower(col_name)
       if (lower_col_name %in% special_names_LC)
         stop("`", col_name, "` is a special name but the case is wrong.", call. = FALSE)
@@ -391,6 +470,9 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
 
   if (is.null(new_col_name) || new_col_name == "birth")
     check_column_is_valid(columns, "birth")
+
+  if ("identity" %in% col_names && (is.null(new_col_name) || new_col_name == "identity"))
+    check_identity_is_valid(columns[["identity"]])
 
   if (is_exp) {
 
@@ -433,6 +515,133 @@ process_data_columns <- function(columns, is_exp, new_col_name, on_unreadable = 
   columns
 }
 
+# Says which rows are at fault, e.g. 'row 3' or 'rows 3, 8, 9, 12, 20 and 41
+# more'. `sprintf()` because `paste()` writes 100000L as '1e+05'.
+describe_rows <- function(is_bad, row_numbers = seq_along(is_bad)) {
+  bad <- row_numbers[which(is_bad)]
+  shown <- paste(sprintf("%d", bad[seq_len(min(5L, length(bad)))]), collapse = ", ")
+  more <- length(bad) - 5L
+  paste0(
+    if (length(bad) == 1L) "row " else "rows ",
+    shown,
+    if (more > 0L) sprintf(" and %d more", more)
+  )
+}
+
+###### Identity ######
+
+# Assigning any of these can make records disagree about a person.
+identity_depends_on <- c("identity", "birth", "count", "E2R_start", "E2R_end", "E2R_died")
+
+check_identity_is_valid <- function(identity) {
+  missing <- if (is_pure_numeric(identity)) {
+    !is.finite(identity)
+  } else if (is_pure_text(identity) || is.factor(identity)) {
+    text <- as.character(identity)
+    is.na(text) | !nzchar(trimws(text))
+  } else if (is_categorical_encoded(identity)) {
+    categorical_codes(identity) == 0L
+  } else if (is_naxp_encoded(identity)) {
+    naxp_codes(identity) == 0
+  } else {
+    stop("Column `identity` must be numbers, text, a factor or an encoded category.", call. = FALSE)
+  }
+  if (any(missing))
+    stop("Column `identity` cannot have missing or invalid values: see ", describe_rows(missing), ".", call. = FALSE)
+}
+
+# The people as 1, 2, 3 and so on in order of appearance. Values that differ are
+# different people: nothing is tidied up or matched.
+person_codes <- function(identity) {
+  if (is_categorical_encoded(identity)) {
+    identity <- categorical_codes(identity)
+  } else if (is_naxp_encoded(identity)) {
+    identity <- naxp_codes(identity)
+  } else if (is.factor(identity)) {
+    identity <- as.character(identity)
+  }
+  match(identity, unique(identity))
+}
+
+check_identity_count <- function(columns, row_numbers) {
+  grouped <- columns[["count"]] != 1
+  if (any(grouped))
+    stop("`count` must be 1 if there is an `identity` column: see ",
+         describe_rows(grouped, row_numbers), ".", call. = FALSE)
+}
+
+# Says which rows conflict, e.g. 'rows 2 and 8, rows 3 and 41, and 17 more
+# pairs'. In pairs, because a plain list would not say which goes with which.
+describe_row_pairs <- function(first, second, row_numbers) {
+  rows <- cbind(row_numbers[first], row_numbers[second])
+  rows <- cbind(pmin(rows[, 1L], rows[, 2L]), pmax(rows[, 1L], rows[, 2L]))
+  rows <- rows[order(rows[, 1L], rows[, 2L]), , drop = FALSE]
+  shown <- seq_len(min(3L, nrow(rows)))
+  more <- nrow(rows) - length(shown)
+  paste0(
+    paste(sprintf("rows %d and %d", rows[shown, 1L], rows[shown, 2L]), collapse = ", "),
+    if (more > 0L) sprintf(", and %d more %s", more, if (more == 1L) "pair" else "pairs")
+  )
+}
+
+# `columns` has the E2Rs trimmed to the period, but with the empty ones still in
+# it, and `as_supplied` has the ends and deaths before trimming.
+check_exp_identity <- function(columns, as_supplied, exp_start, row_numbers) {
+  if (is.null(columns[["identity"]])) return(invisible())
+  check_identity_count(columns, row_numbers)
+
+  person <- person_codes(columns[["identity"]])
+  clicks <- function(x) as.double(unclass(x))
+  # From the start of the period, so that the sums below are small and exact.
+  start <- clicks(columns[["E2R_start"]]) - clicks(exp_start)
+  end <- clicks(columns[["E2R_end"]]) - clicks(exp_start)
+  used <- which(start < end)
+
+  first_used <- used[match(person[used], person[used])]
+  birth <- clicks(columns[["birth"]])
+  differs <- birth[used] != birth[first_used]
+  if (any(differs))
+    stop("Records with the same `identity` must have the same `birth`: see ",
+         describe_row_pairs(first_used[differs], used[differs], row_numbers), ".", call. = FALSE)
+
+  # Put everybody end to end on one line, in order of their starts. A record
+  # overlaps if it starts before the furthest that any earlier one reaches, and
+  # nobody reaches past their own stretch of the line.
+  ordered <- used[order(person[used], start[used], method = "radix")]
+  if (length(ordered) > 1L) {
+    stretch <- person[ordered] * max(end[ordered])
+    reach <- cummax(stretch + end[ordered])
+    furthest <- cummax(ifelse(stretch + end[ordered] == reach, seq_along(ordered), 0L))
+    last <- length(ordered)
+    overlaps <- which(stretch[-1L] + start[ordered[-1L]] < reach[-last])
+    if (length(overlaps) > 0L)
+      stop("Records with the same `identity` cannot have E2Rs that overlap: see ",
+           describe_row_pairs(ordered[furthest[overlaps]], ordered[overlaps + 1L], row_numbers), ".", call. = FALSE)
+  }
+
+  deaths <- which(as_supplied[["E2R_died"]])
+  if (length(deaths) > 0L) {
+    death <- clicks(as_supplied[["E2R_end"]])[deaths] - clicks(exp_start)
+    deaths <- deaths[order(death, method = "radix")]
+    earliest <- deaths[match(person[used], person[deaths])]
+    late <- which(end[used] > (clicks(as_supplied[["E2R_end"]]) - clicks(exp_start))[earliest])
+    if (length(late) > 0L)
+      stop("Records with the same `identity` cannot have an E2R after the person died: see ",
+           describe_row_pairs(earliest[late], used[late], row_numbers), ".", call. = FALSE)
+  }
+}
+
+check_val_identity <- function(columns, row_numbers) {
+  if (is.null(columns[["identity"]])) return(invisible())
+  check_identity_count(columns, row_numbers)
+  person <- person_codes(columns[["identity"]])
+  first <- match(person, person)
+  repeated <- which(first != seq_along(person))
+  if (length(repeated) > 0L)
+    stop("Valuation data cannot have more than one record with the same `identity`: see ",
+         describe_row_pairs(first[repeated], repeated, row_numbers), ".", call. = FALSE)
+}
+
 check_column_is_valid <- function(columns, col_name) {
   column <- columns[[col_name]]
   # All reserved columns are `datey` except `E2R_died` and `count`
@@ -443,15 +652,18 @@ check_column_is_valid <- function(columns, col_name) {
   } else if (col_name == "count") {
     if (!is_pure_numeric(column))
       stop("Column `count` must be a numeric.", call. = FALSE)
-    if (anyNA(column) || !all(is.finite(column) & column >= 0))
-      stop("A `count` column must be a non-negative and finite.", call. = FALSE)
+    bad_count <- !(is.finite(column) & column >= 0)
+    if (any(bad_count))
+      stop("A `count` column must be non-negative and finite: see ",
+           describe_rows(bad_count), ".", call. = FALSE)
   } else {
     if (!datey::is_datey(column))
       stop("Column `", col_name, "` must be a `datey`.", call. = FALSE)
   }
 
   if (anyNA(column))
-    stop("Column `", col_name, "` cannot contain NAs.", call. = FALSE)
+    stop("Column `", col_name, "` cannot contain NAs: see ",
+         describe_rows(is.na(column)), ".", call. = FALSE)
 }
 
 # The column types logmu can read.
@@ -471,10 +683,10 @@ is_logmu_readable <- function(column) {
 }
 
 # Apply the `on_unreadable` policy to any ordinary column logmu cannot read.
-# The special columns (birth, E2R_*, count) are validated elsewhere and exempt.
+# The special columns (birth, E2R_*, count, identity) are validated elsewhere and exempt.
 check_columns_are_readable <- function(columns, new_col_name, on_unreadable) {
 
-  special <- c("birth", "E2R_start", "E2R_end", "E2R_died", "count")
+  special <- c("birth", "E2R_start", "E2R_end", "E2R_died", "count", "identity")
 
   to_check <- if (is.null(new_col_name)) {
     setdiff(names(columns), special)

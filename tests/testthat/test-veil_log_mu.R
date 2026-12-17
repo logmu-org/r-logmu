@@ -24,7 +24,7 @@
 # the half-click midpoint rounding that test-veil_time.R has to allow for. What is being tested here
 # is the lookup, not the grid.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

@@ -103,7 +103,7 @@ test_that("an age expression in years folds against a datey column", {
   res <- cpp_veil_fold(it_ast(~ .t - .b < 65), cols)
   expect_equal(root_kind(res), "call")
   expect_equal(res$labels[[res$root + 1L]], "LE") # `< 65 years` narrowed to `<= threshold clicks`
-  expect_true("34733399" %in% res$values)          # ceil(65 * 534360) - 1
+  expect_true("22791599" %in% res$values)          # ceil(65 * 350640) - 1
 })
 
 # Comparison narrowing. A datey/durationy field compared to a plain number is, by the datey package's
@@ -132,7 +132,7 @@ test_that("narrowing rewrites the operator and the threshold to clicks", {
   res <- cpp_veil_fold(it_ast(~ .i$birth > 1960), cols)
   expect_equal(root_kind(res), "call")
   expect_equal(res$labels[[res$root + 1L]], "GE")
-  expect_true("1047345601" %in% res$values) # 1960 * 534360 + 1
+  expect_true("687254401" %in% res$values) # 1960 * 350640 + 1
 })
 
 test_that("equality against a year that lands between clicks is left alone", {
@@ -155,5 +155,5 @@ test_that("equality against a whole click narrows to an exact click comparison",
   res <- cpp_veil_fold(it_ast(~ .i$birth == 1965), cols)
   expect_equal(root_kind(res), "call")
   expect_equal(res$labels[[res$root + 1L]], "EQ")
-  expect_true("1050017400" %in% res$values) # 1965 * 534360
+  expect_true("689007600" %in% res$values) # 1965 * 350640
 })

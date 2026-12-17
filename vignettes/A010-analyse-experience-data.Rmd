@@ -1,5 +1,6 @@
 ---
 title: "Analyse experience data"
+description: "Run an A/E analysis in R with logmu: compare actual with expected deaths by age, year, sex and pension amount, weighted by lives or amounts, with confidence intervals and charts."
 output:
   rmarkdown::html_vignette:
     mathjax: default
@@ -9,4 +10,259 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-TODO
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 8,
+  fig.height = 5
+)
+```
+
+```{r setup}
+library(logmu)
+```
+
+An A/E analysis compares the deaths that happened with the deaths that a
+mortality says to expect. This article uses `aev()` to do that for a whole
+portfolio and then for parts of it, first by lives and then by amounts. The
+theory is in [A over E](B020-a-over-e.html).
+
+## The data
+
+[Load data](A005-load-data.html) covers getting your own records into an
+`exp_data`. Here `simulate()` makes one, so that you can run everything below.
+
+```{r data}
+set.seed(2026)
+lives <- 20000
+
+population <- data.frame(
+  identity = seq_len(lives),
+  birth = datey::datey(2015 - (60 + 35 * rbeta(lives, 1.2, 2.2))),
+  sex = encode(
+    sample(c("F", "M"), lives, replace = TRUE),
+    categorical(labels = c("F", "M"))
+  ),
+  pension = round(exp(rnorm(lives, log(8000), 0.9)))
+)
+```
+
+```{r truth, include = FALSE}
+truth <- mortality(
+  (
+    if (.i$sex == "M") gompertz_mortality(log_mu_0 = -3.55, slope_x = 0.09)
+    else gompertz_mortality(log_mu_0 = -4.05, slope_x = 0.12)
+  ) - 0.2 * log(.i$pension / 8000)
+)
+```
+
+The mortality that these lives follow is called `truth`. I'll show it at the end
+and, as with real data, we'll see how much we can find out before then.
+
+```{r simulate}
+portfolio <- simulate(
+  truth,
+  lives = population,
+  exp_start = datey::datey(2015),
+  exp_end = datey::datey(2020)
+)
+portfolio
+```
+
+Before analysing real data, look at `summary(portfolio)` and
+`autoplot(portfolio)`. They point out things that often come from how the data
+was recorded, such as deaths that have not been reported yet, which would make
+mortality look lighter than it is. `?data_findings` lists them.
+
+## Actual and expected for everybody
+
+`aev()` needs a mortality to compare with and an overdispersion.
+
+```{r overall}
+reference <- default_mortality()
+basis <- settings(overdispersion = 2)
+
+aev(portfolio, reference, settings = basis)
+```
+
+`default_mortality()` is a simple curve that lies between typical pensioner
+mortality for men and for women. In your own work you would use a table suited
+to the portfolio.
+
+Overdispersion allows for deaths varying by more than they would if they were
+independent. It has no default, because **logmu** cannot know what is right for
+your data, but 2 to 3 is usual for pensions. The reasons are in
+[Overdispersion and quasi-log-likelihood](B060-overdispersion.html).
+
+The columns of the result are:
+
+- `A` is the actual deaths and `E` is the expected deaths,
+- `V` is the variance of `A - E`, including the overdispersion,
+- `A/E` is the ratio of the two,
+- `95% conf` is half the width of the 95% confidence interval for log A/E, so
+0.05 means about 5% either way, and
+- `dev resid` is the deviance residual, which is the number of standard
+deviations by which A differs from E.
+
+There were about 6% more deaths than expected. If the mortality were right then
+a residual as far from zero as 2.2 would come up by chance less than one time in
+30, so it looks a little too light for this portfolio.
+
+## Break it down
+
+One number can hide a lot, so the next step is to divide the data up. `ages()`
+and `periods()` make bands of age and calendar time, and `includes()` puts
+several breakdowns into one analysis.
+
+```{r by-age}
+by_age <- ages(60, 100, by = 5)
+
+everybody <- aev(
+  portfolio,
+  reference,
+  breakdown = includes(by_age, periods(2015, 2020, by = 1)),
+  settings = basis
+)
+everybody
+```
+
+People move from one age band to the next as they get older, and their exposure
+is split at the exact moment that they do. There is no need to prepare the data
+for that.
+
+`plot()` draws the same numbers:
+
+```{r by-age-plot, fig.width = 10}
+plot(everybody)
+```
+
+Each circle is an A/E and the bars are its 95% confidence interval. The panel
+below has the residuals. Random variation should leave about two thirds of them
+between -1 and 1, and only one in 20 outside -2 to 2.
+
+Look for patterns as well as for individual large residuals. Most of these points
+are above 100%, which suggests that the level of the mortality is a little low.
+A trend by age would suggest that its slope is wrong, and a trend by year that
+its rate of improvement is. A single year on its own could be a bad winter or a
+problem with the data.
+
+## Compare groups
+
+`categories()` divides the data by a column that holds categories:
+
+```{r by-sex}
+aev(
+  portfolio,
+  reference,
+  breakdown = categories(.i$sex, .source = portfolio),
+  settings = basis
+)
+```
+
+The modest overall difference was the net result of two larger ones. Men are
+about 24% above the mortality and women are about 11% below it.
+
+To see how that changes with age, analyse men and women separately by the same
+age bands. `include` says who to count:
+
+```{r sex-by-age}
+men <- aev(
+  portfolio,
+  reference,
+  include = category(.i$sex, "M"),
+  breakdown = by_age,
+  settings = basis
+)
+women <- aev(
+  portfolio,
+  reference,
+  include = category(.i$sex, "F"),
+  breakdown = by_age,
+  settings = basis
+)
+```
+
+```{r men-plot}
+plot(men, title = "Men")
+```
+
+```{r women-plot}
+plot(women, title = "Women")
+```
+
+Both groups are compared with the same mortality, so the charts can be compared
+with each other. Men start far above women and the two come together by around
+age 90. If you had used a different mortality for each sex then you would see how
+well each one fits, but not how men compare with women.
+
+## Weight by amounts
+
+So far every life has counted equally. Liabilities depend on amounts, and if
+people with larger pensions live longer then counting lives will overstate how
+quickly the liabilities run off. Giving a `weight` counts pounds and not people:
+
+```{r amounts}
+aev(portfolio, reference, weight = .i$pension, settings = basis)
+```
+
+By lives there were more deaths than expected, but by amounts there were about 10%
+fewer. The confidence interval is wider too, even though the data is the same,
+because the result now depends more on a small number of people with large
+pensions. `aev()` allows for that in `V`, which uses the square of the weight.
+
+Bands of pension show where the difference comes from. `bands()` works like
+`ages()` but for any column of numbers:
+
+```{r by-pension}
+by_pension <- aev(
+  portfolio,
+  reference,
+  breakdown = bands(.i$pension, thresholds = c(4000, 8000, 16000)),
+  settings = basis
+)
+plot(by_pension)
+```
+
+Mortality falls steadily as pension rises. Scaling the mortality by a single
+factor could match the total by lives or the total by amounts but not both, so
+this portfolio needs a model that takes pension into account.
+
+## Run several analyses at once
+
+Each call to `aev()` reads all of the data. If you have a lot of it then
+`batch()` saves time by reading it once for several analyses. Arguments that
+start with a full stop apply to all of them:
+
+```{r batch}
+results <- batch(
+  lives = aev(portfolio, reference),
+  amounts = aev(portfolio, reference, weight = .i$pension),
+  .breakdown = by_age,
+  .settings = basis
+)
+results$amounts
+```
+
+The answers are the same as if you had run each analysis on its own.
+
+## What we found
+
+The analysis suggests that mortality in this portfolio
+
+- is heavier for men than for women, by less at older ages, and
+- is lighter for people with larger pensions.
+
+Here is the mortality that the data was drawn from:
+
+```{r reveal, eval = FALSE}
+<<truth>>
+```
+
+Men are heavier than women at 75 but their mortality rises more slowly with age,
+and doubling a pension takes about 13% off the mortality. Those are the two
+patterns we found, and there is nothing else in there.
+
+With real data nobody will show you the answer. The next step is to write down
+what you think is going on as a model and estimate it, which is the subject of
+[Fit a model](A020-fit-a-model.html).

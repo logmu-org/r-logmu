@@ -111,8 +111,8 @@ permitted_time_scales_text <- function() {
 #
 # THE CHECK IS EXACT INTEGER COMPARISON and needs no tolerance, because a
 # `durationy` is stored as whole clicks: `durationy(1/12)` lands on exactly
-# 44530 despite 1/12 being unrepresentable as a double. Routing a number through
-# `durationy()` therefore forgives about half a click -- half a minute -- and
+# 29220 despite 1/12 being unrepresentable as a double. Routing a number through
+# `durationy()` therefore forgives about half a click -- 45 seconds -- and
 # nothing more.
 #
 # `what` names the argument in the messages, since `time_scale_override` and a

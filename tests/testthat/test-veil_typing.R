@@ -80,7 +80,13 @@ test_that("select branches must have a common type", {
   expect_error(cpp_veil_prepare(it_ast(~ ifelse(.i$smoker, .x, .i$sex)), cols), "branches")
 })
 
-test_that("a bare integer column is rejected at prepare time", {
-  wide <- c(cols, list(n = 1:2))
-  expect_error(cpp_veil_prepare(it_ast(~ .i$n > 0), wide), "bare integer")
+test_that("a bare integer column is a number", {
+  wide <- c(cols, list(n = 1L))
+  expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$n), wide)), "double")
+  expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$n > 0), wide)), "bool")
+})
+
+test_that("an integer of an unknown class is refused", {
+  wide <- c(cols, list(n = structure(1L, class = "unknown")))
+  expect_error(cpp_veil_prepare(it_ast(~ .x), wide), "`n` is an integer of a class")
 })

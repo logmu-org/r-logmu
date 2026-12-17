@@ -17,7 +17,7 @@
 # at its own midpoint. Every exposure below leaves an even number of clicks, so
 # no midpoint needs rounding.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 
 datey_clicks <- function(clicks) {
   structure(as.integer(clicks), class = class(datey::datey(2010)))
@@ -164,7 +164,7 @@ test_that("a variation expression is spliced, so scaling and selection reach the
 test_that("a variation on top of a mortality reaches the A/E as a sum in log mu", {
   # E is the integral of mu, so of exp(log mu + variation).
   base <- mortality_const(log_mu = -4)
-  data <- exp_data(cols, exp_start = datey::datey(2015), exp_end = datey::datey(2019))
+  data <- exp_data(cols, exp_start = datey::datey(2015), exp_end = datey::datey(2020))
   result <- aev(data, mortality = base + winter, overdispersion = 1,
                 time_scale_override = 1 / 12)
 

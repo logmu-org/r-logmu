@@ -51,17 +51,17 @@ test_that("a month lands on a whole click, so the check is exact integer work", 
   # and `durationy()` gets there from a double, so the comparison against the
   # permitted set is integer and needs no tolerance anywhere. If datey ever stops
   # storing whole clicks, this fails before anything subtler does.
-  expect_identical(settings(2, time_scale = 1 / 12)$time_scale_clicks, 44530L)
-  expect_identical(clicks_per_year %% 44530L, 0L)
-  expect_identical(44530L %% 2L, 0L) # The half-interval too -- midpoints need it.
+  expect_identical(settings(2, time_scale = 1 / 12)$time_scale_clicks, 29220L)
+  expect_identical(clicks_per_year %% 29220L, 0L)
+  expect_identical(29220L %% 2L, 0L) # The half-interval too -- midpoints need it.
 })
 
 test_that("a truncated fraction is forgiven to half a click and no further", {
   # A consequence of routing a double through `durationy()` rather than a choice.
   # It is worth pinning because it is the only tolerance anywhere in this path:
-  # about half a minute, so a user writing out a fraction by hand is fine and a
+  # about 45 seconds, so a user writing out a fraction by hand is fine and a
   # genuinely different number is not.
-  expect_identical(settings(2, time_scale = 0.083333)$time_scale_clicks, 44530L)
+  expect_identical(settings(2, time_scale = 0.083333)$time_scale_clicks, 29220L)
   expect_error(settings(2, time_scale = 0.08333), "must be one of")
 })
 
@@ -70,11 +70,12 @@ test_that("the default time scale is a quarter", {
 })
 
 test_that("a time scale outside the permitted set is refused", {
-  # Half a year and a day both satisfy the whole-clicks constraint the engine
-  # asserts, so they are excluded by the CHOSEN SET rather than by arithmetic --
-  # which is exactly why they need refusing explicitly.
+  # Half a year satisfies the whole-clicks constraint the engine asserts, so it
+  # is excluded by the CHOSEN SET rather than by arithmetic -- which is exactly
+  # why it needs refusing explicitly. A day is whole clicks but does not divide
+  # a year of 365.25 days.
   expect_error(settings(2, time_scale = 0.5), "must be one of")
-  expect_error(settings(2, time_scale = 1 / 365), "must be one of")
+  expect_error(settings(2, time_scale = 1 / 365.25), "must be one of")
   expect_error(settings(2, time_scale = 1 / 2), "must be one of")
   expect_error(settings(2, time_scale = 0), "must be one of")
 

@@ -212,8 +212,8 @@ simulate_datey <- function(clicks) {
 # own `from`, full steps of `clicks` sampled at their exact midpoints, then
 # whatever is left to `to` sampled at its midpoint with banker's halving where
 # the sum is odd. Clicks rather than dateys because the midpoint rule is
-# integer arithmetic on clicks, two click counts of a billion each overflow an
-# R integer when added, and a double carries every integer to 2^53 exactly.
+# integer arithmetic on clicks, and doubles rather than R integers because a
+# double carries every integer to 2^53 exactly, so no sum can overflow.
 # The walk is vectorised over lives and loops over steps, so a population of
 # any size costs one `log_mu()` call per step of the longest window.
 simulate_one <- function(object, population, clicks) {

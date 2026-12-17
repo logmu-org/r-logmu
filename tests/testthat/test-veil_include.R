@@ -16,7 +16,7 @@
 # `integrate(~ 1)` is the exposure length and `died_value(~ 1)` is 1 for a death and 0 otherwise, so
 # between them they report exactly what the clip did to each end.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 
 datey_clicks <- function(clicks) {
   structure(as.integer(clicks), class = class(datey::datey(2010)))

@@ -46,7 +46,7 @@
 # -- is as unreachable as `E2R_died`, and the next such column needs no change
 # here. CASE-INSENSITIVE, because `exp_data()` recognises its special columns
 # that way, so a column it accepted as `COUNT` is still the count. `birth` and
-# `uid` are special to `exp_data()` too, but both may legitimately be read.
+# `identity` are special to `exp_data()` too, but both may legitimately be read.
 # One message, used by both parsers, so they cannot drift.
 it_reserved_names <- "count"
 it_reserved_prefix <- "E2R_"

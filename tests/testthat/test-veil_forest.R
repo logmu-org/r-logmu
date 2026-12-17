@@ -97,7 +97,7 @@ test_that("a literal of one type does not share with an equal literal of another
   res <- eval_multi(it_ast(~ .i$age + 1990), it_ast(~ .i$birth > 1990))
 
   expect_equal(res$values[[1]], cols$age + 1990)
-  expect_equal(res$values[[2]], as.double(unclass(cols$birth) > 1990 * 534360))
+  expect_equal(res$values[[2]], as.double(unclass(cols$birth) > 1990 * 350640))
 })
 
 test_that("outputs of different types travel together", {

@@ -43,7 +43,7 @@ namespace veil
 //
 // This matters because the obvious next use is exactly where it bites. `.x` is `.t - .b`, a
 // subtraction of two dateys, so its interval is a durationy in CLICKS -- while the `65` in
-// `.x < 65` is a plain number of YEARS. Comparing the two directly is off by a factor of 534360,
+// `.x < 65` is a plain number of YEARS. Comparing the two directly is off by a factor of 350640,
 // which is the very mistake that made range folding answer `.i$birth > 1990` with true. Comparison
 // narrowing rescales the literal for a bare field; a fold over derived expressions will have to do
 // the same for itself.

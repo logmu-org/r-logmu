@@ -27,8 +27,8 @@ namespace veil
 // does NOT hold is the DomainTable: domain ids are scoped to the whole crossing, so that a domain
 // means the same thing in every calculation and in every dataset.
 //
-// The set owns the columns it had to convert -- bools, which R holds as int32, and category codes,
-// which are copied out of whatever integer form the front end holds them in -- and merely views the
+// The set owns the columns it had to convert -- bools, which R holds as int32, doubles that R held as
+// integers, and category codes, which are copied out of whatever integer form the front end holds them in -- and merely views the
 // ones that needed no copy.
 // Owned blocks are held by unique_ptr rather than inline, so a view keeps pointing at the same
 // address when the set grows.
@@ -50,6 +50,14 @@ public:
         const bool* data = values.get();
         this->ownedBools.push_back(std::move(values));
         return this->add(std::move(name), ColumnView(TypeFull::createBool(), data, count));
+    }
+
+    // R's integers, converted to doubles.
+    ColumnId addDoubles(std::string name, std::unique_ptr<double[]> values, size_t count)
+    {
+        const double* data = values.get();
+        this->ownedDoubles.push_back(std::move(values));
+        return this->add(std::move(name), ColumnView(TypeFull::createDouble(), data, count));
     }
 
     // A column of category codes in one domain: a declared categorical or a naxp. `type` carries the
@@ -102,6 +110,7 @@ private:
     std::vector<std::string> names;
     std::vector<ColumnView> views;
     std::vector<std::unique_ptr<bool[]>> ownedBools;
+    std::vector<std::unique_ptr<double[]>> ownedDoubles;
     std::vector<std::unique_ptr<int32_t[]>> ownedCodes;
 };
 

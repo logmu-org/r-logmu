@@ -116,19 +116,25 @@ cat(sprintf(
   max(abs(logmu_mu / cmi_mu[check_ages] - 1))
 ))
 
-# The projected q that logmu holds at each node, against the CMI output.
+# The projection, as the change in mu since 2017: logmu's mu at each node over
+# its mu at the same age in 2017, against the same ratio of -log(1 - q) in the
+# CMI output. The ratio takes out the convexity adjustment in the base table,
+# which is not part of the projection. What is left is second order: logmu
+# scales the q of the adjusted mu and the CMI scales the published q.
 cmi_q <- read_projected_q()
-node_q <- function(age, year) {
-  lambda <- log_mu(cmi, list(birth = datey::datey(year - age)), datey::datey(year + 0.5))
-  -expm1(-exp(lambda))
+node_mu <- function(ages, year) {
+  exp(log_mu(cmi, list(birth = datey::datey(year - ages)), datey::datey(year + 0.5)))
 }
-for (year in c(2017L, 2025L, 2040L, 2060L)) {
+cmi_m <- function(ages, year) {
+  -log1p(-cmi_q[as.character(ages), as.character(year)])
+}
+for (year in c(2025L, 2040L, 2060L)) {
   for (band in list(c(20L, 59L), c(60L, 100L), c(101L, 118L))) {
     check <- band[[1L]]:band[[2L]]
-    ours <- vapply(check, node_q, double(1L), year = year)
-    theirs <- cmi_q[as.character(check), as.character(year)]
+    ours <- node_mu(check, year) / node_mu(check, 2017L)
+    theirs <- cmi_m(check, year) / cmi_m(check, 2017L)
     cat(sprintf(
-      "  projected q in %d, ages %d to %d: %.2e\n",
+      "  change in mu from 2017 to %d, ages %d to %d: %.2e\n",
       year, band[[1L]], band[[2L]], max(abs(ours / theirs - 1))
     ))
   }

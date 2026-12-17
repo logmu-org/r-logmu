@@ -91,10 +91,10 @@ test_that("reserved fields and bad pronouns are rejected", {
   expect_error(it_build_ast(quote(.i$count)), "name `count`", fixed = TRUE)
   expect_error(it_build_ast(quote(.i$COUNT)), "reserved field")
 
-  # But only those: `birth` and `uid` are special to `exp_data()` and may be
+  # But only those: `birth` and `identity` are special to `exp_data()` and may be
   # read, and a near miss of the prefix is an ordinary field.
   expect_identical(it_build_ast(quote(.i$birth))$name, "birth")
-  expect_identical(it_build_ast(quote(.i$uid))$name, "uid")
+  expect_identical(it_build_ast(quote(.i$identity))$name, "identity")
   expect_identical(it_build_ast(quote(.i$E2Rcap))$name, "E2Rcap")
   expect_identical(it_build_ast(quote(.i$counter))$name, "counter")
   expect_error(it_build_ast(quote(.i)), "must be used as")

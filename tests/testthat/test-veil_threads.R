@@ -40,7 +40,7 @@
 # calculation, which testthat cannot raise against itself without something far more elaborate than
 # the thing it would be checking.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

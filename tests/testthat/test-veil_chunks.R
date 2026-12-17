@@ -22,7 +22,7 @@
 # making the threshold a test parameter. A parameter would let a test pass against a threshold no
 # release ever uses.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

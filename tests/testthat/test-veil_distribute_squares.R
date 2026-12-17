@@ -19,7 +19,7 @@
 # `squares_distributed` for whether the pass fired and the instruction and slot counts for whether
 # the rotation and the hoist then banked it.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {
@@ -167,7 +167,7 @@ test_that("it declines a product of two indicators, which folds outright", {
 test_that("a scalar duration factor is read as years, not as clicks", {
   # THE CASE THE COERCION EXISTS FOR, and the only one that can see it. `.x` reaches the square as a
   # time vector, which already holds years, so `ToDouble` on it lowers to no instruction at all and
-  # dropping it changes nothing. A duration COLUMN is a scalar of clicks -- 534,360 of them to the
+  # dropping it changes nothing. A duration COLUMN is a scalar of clicks -- 350,640 of them to the
   # year -- so squaring it without reading it as years is out by that factor squared.
   #
   # The oracle is the same V reached without any square being distributed: `.i$service * 1` has a

@@ -30,7 +30,10 @@ read (anything other than \code{double}, \code{integer}, \code{logical}, \code{c
 \code{factor}, \code{datey}, \code{durationy}, \code{categorical_encoded} or \code{naxp_encoded}):
 \code{"error"} (the default) rejects them,
 \code{"warn"} keeps them with a warning, and \code{"ignore"} keeps them silently. The
-special columns (\code{birth}, the \verb{E2R_*} columns, \code{count}) are always checked.}
+special columns (\code{birth}, the \verb{E2R_*} columns, \code{count}, \code{identity}) are always
+checked.
+An \code{integer} column is read as ordinary numbers. A column that stands for a
+category has to be encoded before it can be used (see \code{\link[=encode]{encode()}}).}
 
 \item{as_at}{The 'as at' date of the valuation data.}
 }
@@ -54,6 +57,9 @@ There \emph{must} be a \code{birth} date column.
 A \code{count} column is optional. If present it must be numeric, non-negative
 and finite. Rows with a nil count are dropped.
 
+An \code{identity} column is optional. It says who each record is about, so that
+\strong{logmu} can check that nobody is counted twice. See the section below.
+
 Experience data must also contain (and valuation data must \emph{not} contain)
 \itemize{
 \item \code{E2R_start} and \code{E2R_end} date columns, and
@@ -70,8 +76,40 @@ The experience data period and individual E2Rs must be \emph{proper}:
 the same then \code{E2R_died} must be false.
 }
 
+It is also an error if \code{birth} is after \code{E2R_start}.
+
+Where a value is at fault the error gives the rows it is in, counted in
+\code{columns} as supplied.
+
 The experience data is trimmed to the experience period, i.e.
 it is guaranteed that
 \code{E2R_start} is not before \code{exp_start} and \code{E2R_end} is not after \code{exp_end}.
 Records with empty E2Rs after trimming are dropped.
 }
+\section{Identity}{
+
+Counting the same person twice does not stand out, because it has little
+effect on A/E. But it makes confidence intervals too narrow and model
+selection too ready to accept a covariate.
+
+\code{identity} identifies the person and not the record. It can be numbers, text,
+a factor or an encoded category, and it must be unique to the person across
+the data. No value can be missing, which includes empty text and an invalid
+category. If there is a \code{count} column then it must be 1 throughout, because a
+record of several people is not about any one of them.
+
+In experience data a person may have more than one record, for instance if they
+left and came back. It is an error if two records with the same \code{identity}
+\itemize{
+\item have E2Rs that overlap within the experience period,
+\item have an E2R after the person died, or
+\item have different values of \code{birth}.
+}
+
+In valuation data a person can have only one record.
+
+\strong{logmu} does not combine records for you, because what to do if they
+disagree is a matter of judgement. Somebody with two pensions usually needs
+one record with the total.
+}
+

@@ -13,7 +13,7 @@
 #
 # The includes below are therefore hand-built, deliberately bypassing the constructors.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 
 datey_clicks <- function(clicks) {
   structure(as.integer(clicks), class = class(datey::datey(2010)))

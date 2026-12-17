@@ -41,14 +41,13 @@ namespace veil
 // here: change ClicksPerYear, or add an interval that leaves an odd number of clicks, and the build
 // fails rather than the midpoints quietly starting to round.
 //
-// WHY THESE FOUR AND NO OTHERS (Tim, 2026-08-06). ClicksPerYear factorises as 2^3 x 3 x 5 x 61 x 73.
+// WHY THESE FOUR AND NO OTHERS (Tim, 2026-08-06). ClicksPerYear factorises as 2^4 x 3^2 x 5 x 487.
 // Requiring half an interval to be a whole number of clicks means the denominator must divide
-// ClicksPerYear / 2 = 2^2 x 3 x 5 x 61 x 73. The primes 61 and 73 are in ClicksPerYear so that a day
-// is a whole number of clicks in both a common and a leap year (534360/365 = 1464 and
-// 534360/366 = 1460, and see ClicksPerDay365/366 in datey.h). They are no use as an integration
-// interval, because A DAY IS NOT A FIXED DURATION -- 1/365 of a year is not a day in a leap year --
-// so the fine end is closed rather than cut off. Dropping them leaves the divisors of 60, of which
-// 1, 4, 12 and 60 are the intuitive chain: a year, a quarter, a month, and a fifth of a month.
+// ClicksPerYear / 2 = 2^3 x 3^2 x 5 x 487. The prime 487 is there so that a day can be a whole number
+// of clicks: 960, or 240 for 29 February, which makes a year 365.25 days. It is no use as an
+// integration interval, because a year is not a whole number of days. That leaves the divisors of
+// 360, of which 1, 4, 12 and 60 are the intuitive chain: a year, a quarter, a month, and a fifth of a
+// month.
 //
 // HALF A YEAR IS DELIBERATELY ABSENT, for two reasons. Cost is linear in the number of intervals
 // while the midpoint rule's error is quadratic, so a quarter costs twice what a half costs and buys
@@ -89,7 +88,7 @@ constexpr int defaultTimeScaleClicks = ClicksPerYear / 4;
 //
 // THE GUARD BELONGS HERE AND NOT ONLY IN R. The R entry points are called positionally, so a call
 // site left behind by the rename would otherwise pass a bare `4` and integrate on a four-click step
-// -- about seven minutes -- returning an answer that is wrong but entirely plausible. Refusing
+// -- about six minutes -- returning an answer that is wrong but entirely plausible. Refusing
 // anything outside the permitted set turns that into a loud failure.
 inline int validateTimeScaleClicks(int clicks)
 {

@@ -94,7 +94,7 @@ test_that("with the draw pinned, a death whose midday would overrun its cap is r
   # death is a death -- it came before the cap -- and it is recorded at the cap
   # rather than half a day past it.
   mu <- 0.1
-  target <- mu * (2.5 - 0.3 / 365)
+  target <- mu * (2.5 - 0.3 / 365.25)
   local_mocked_bindings(runif = function(n, ...) rep(exp(-target), n), .package = "stats")
   lives <- data.frame(birth = years(c(1950, 1940)))
   # `rep()` keeps the `datey` class from datey 0.1.2, which DESCRIPTION pins.
@@ -154,7 +154,7 @@ test_that("the final short step and its midpoint follow the engine's rule", {
   # A full step's midpoint is exact; only a short final step can have an odd
   # sum, which is halved to the nearer EVEN click so the half-click residuals
   # cancel across a portfolio.
-  expect_identical(simulate_midpoint(0, 133590), 66795)
+  expect_identical(simulate_midpoint(0, 87660), 43830)
   expect_identical(simulate_midpoint(c(1, 1, 2), c(4, 6, 6)), c(2, 4, 4))
 })
 

@@ -43,7 +43,8 @@ navbar:
       menu:
       - text: Get started
         href: articles/A000-get-started.html
-      - text: Load data TBC
+      - text: Load data
+        href: articles/A005-load-data.html
       - text: Use data pronouns TBC
       - text: "---"
       - text: Run analyses
@@ -107,6 +108,9 @@ reference:
   - as_at
   - val_from_exp_data
   - assign_column
+  - summary_of_data
+  - data_findings
+  - plot_of_data
 - title: Mortality
   contents:
   - mortality

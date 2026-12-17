@@ -50,7 +50,7 @@ test_that("the engine's scalar exp and log agree with the kernels", {
 
 # ---- the table lookup ------------------------------------------------------------------------------
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 
 # Irregular cells, so no interpolation can come out right by accident.
 lookup_table <- local({

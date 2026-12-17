@@ -18,7 +18,7 @@
 # plausible number rather than an obvious fault. So the fixture puts a death before a survivor, and
 # gives them weights far enough apart that one showing up in the other's place could not be missed.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

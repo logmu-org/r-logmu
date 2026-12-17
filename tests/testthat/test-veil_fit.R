@@ -25,7 +25,7 @@
 #
 # Exposures are whole quarters, so there is no short final interval.
 
-clicks_per_year <- 534360L
+clicks_per_year <- 350640L
 quarter <- clicks_per_year %/% 4L
 
 datey_clicks <- function(clicks) {

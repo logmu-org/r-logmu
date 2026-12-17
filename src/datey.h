@@ -9,14 +9,15 @@
 #include <cmath>
 #include <cstdint>
 
+// THE GRID IS DATEY'S and these figures must match the datey package, which has used 350,640 clicks a
+// year since 0.2.0 (534,360 before that). helper-veil.R in the tests checks that the
+// two agree.
 const int ValidDateStartYear = 1000;
 const int ValidDateEndYear = 3000;
 const int ValidDurationMaxYears = 2000;
 
-const int ClicksPerYear = 534360;
+const int ClicksPerYear = 350640;
 const int ClicksPerHalfYear = ClicksPerYear / 2;
-const int ClicksPerDay366 = ClicksPerYear / 366;
-const int ClicksPerDay365 = ClicksPerYear / 365;
 
 const double YearsPerClick = 1.0 / (double)ClicksPerYear;
 

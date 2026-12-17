@@ -134,11 +134,17 @@ stop_table_immutable <- function(class_name) {
 #' `q_scaled()` multiplies the \eqn{q_x} of a base table by a scaling factor
 #' and `mu_scaled()` multiplies its \eqn{\mu_x}.
 #'
-#' A base table holds only \eqn{\log\mu_x}, so `q_scaled()` reads each
-#' \eqn{\mu_x} as the integral of \eqn{\mu} over the year, i.e. it works with
-#' \eqn{q_x = 1 - \exp(-\mu_x)}, and converts back the same way. There is no
-#' convexity adjustment either way, so a scaling factor of 1 gives back the
-#' original table. A scaled \eqn{q} is capped at \eqn{1 - u}, where \eqn{u}
+#' In logmu \eqn{q} is defined at a point, by
+#' \eqn{1 - q_x = \exp(-\mu_x)}{1 - q_x = exp(-mu_x)}.
+#' So for a scaling factor \eqn{s}, `q_scaled()` gives
+#' \deqn{\mu'_x = -\log\big\{1 - s\,[1 - \exp(-\mu_x)]\big\}}{mu'_x = -log(1 - s (1 - exp(-mu_x)))}
+#' This \eqn{q} equals the probability of death over a year of age only if
+#' \eqn{\mu} is constant over that year. It is not the published annual
+#' \eqn{q} that [base_table()] reads in, which is converted to \eqn{\mu}
+#' allowing for convexity.
+#'
+#' A scaling factor of 1 gives back the original table apart from rounding.
+#' A scaled \eqn{q} is capped at \eqn{1 - u}, where \eqn{u}
 #' is half the machine epsilon, so that a scaling that would push \eqn{q} to 1
 #' or more at the oldest ages gives a very large but finite \eqn{\mu}.
 #'
@@ -203,11 +209,12 @@ format_percent <- function(x) {
   format(100 * x, digits = 4L, scientific = FALSE, trim = TRUE)
 }
 
-# ---- q and log mu without convexity -----------------------------------------
+# ---- q and log mu ------------------------------------------------------------
 #
-# Used where a log mu that logmu already holds is read as q and back again:
-# scaling and projecting. The point mu is read as the integral of mu over the
-# year, both ways, so a round trip with no change gives back the log mu.
+# In logmu q is DEFINED at a point by 1 - q = exp(-mu). These two functions
+# are that definition and its inverse, and scaling and projecting use them.
+# Reading in a published annual q is a different thing and allows for
+# convexity: see `rates_to_log_mu()`.
 
 q_from_log_mu <- function(log_mu) -expm1(-exp(log_mu))
 
