@@ -16,11 +16,11 @@ u <- .Machine$double.eps / 2
 
 test_that("projection tables hold their grid and refuse bad arguments", {
   log_factor <- make_log_factor(0:3, 0:10)
-  q_projection <- q_projection_table(x_start = 60, t_start = 2015, log_factor, name = "CMI")
-  log_mu_projection <- log_mu_projection_table(x_start = 60, t_start = 2015, log_factor)
+  q_projection <- projection_table_q(x_start = 60, t_start = 2015, log_factor, name = "CMI")
+  log_mu_projection <- projection_table_log_mu(x_start = 60, t_start = 2015, log_factor)
 
-  expect_s3_class(q_projection, c("q_projection_table", "projection_table"), exact = TRUE)
-  expect_s3_class(log_mu_projection, c("log_mu_projection_table", "projection_table"), exact = TRUE)
+  expect_s3_class(q_projection, c("projection_table_q", "projection_table"), exact = TRUE)
+  expect_s3_class(log_mu_projection, c("projection_table_log_mu", "projection_table"), exact = TRUE)
   expect_identical(values_of(q_projection), as.vector(log_factor))
   expect_identical(attr(q_projection, "x_start"), datey::durationy(60))
   expect_identical(attr(q_projection, "t_start"), datey::datey(2015))
@@ -28,24 +28,24 @@ test_that("projection tables hold their grid and refuse bad arguments", {
   expect_false(is_mortality(q_projection))
   expect_false(is_logmu_function(q_projection))
 
-  expect_output(print(q_projection), "<q_projection_table: CMI> 4 ages from 60 yr, 11 years from 2015-01-01.0")
+  expect_output(print(q_projection), "<projection_table_q: CMI> 4 ages from 60 yr, 11 years from 2015-01-01.0")
   expect_error(q_projection[1] <- 0, "immutable")
   expect_error(q_projection[[1]] <- 0, "immutable")
   expect_error(terminal_age(q_projection), "`mortality_table` or a `base_table`")
 
-  expect_error(q_projection_table(60, 2015, c(0, 1)), "log_factor must be a matrix of finite values")
-  expect_error(q_projection_table(60, 2015, matrix(c(0, NA))), "log_factor must be a matrix of finite values")
-  expect_error(log_mu_projection_table(60, 2015, matrix(1L)), "log_factor must be a matrix of finite values")
-  expect_error(log_mu_projection_table("60", 2015, log_factor), "x_start")
-  expect_error(log_mu_projection_table(60, "2015", log_factor), "t_start")
-  expect_error(log_mu_projection_table(60, 2015, log_factor, name = ""), "valid name")
+  expect_error(projection_table_q(60, 2015, c(0, 1)), "log_factor must be a matrix of finite values")
+  expect_error(projection_table_q(60, 2015, matrix(c(0, NA))), "log_factor must be a matrix of finite values")
+  expect_error(projection_table_log_mu(60, 2015, matrix(1L)), "log_factor must be a matrix of finite values")
+  expect_error(projection_table_log_mu("60", 2015, log_factor), "x_start")
+  expect_error(projection_table_log_mu(60, "2015", log_factor), "t_start")
+  expect_error(projection_table_log_mu(60, 2015, log_factor, name = ""), "valid name")
 })
 
 test_that("a log mu projection on aligned grids adds the change in P", {
   log_mu_base <- c(-5, -4.9, -4.7, -4.6)
   base <- base_table(x_start = 60, as_at = 2020, log_mu = log_mu_base)
   log_factor <- make_log_factor(0:3, 0:10)
-  projection <- log_mu_projection_table(x_start = 60, t_start = 2015, log_factor)
+  projection <- projection_table_log_mu(x_start = 60, t_start = 2015, log_factor)
 
   table <- base + projection
 
@@ -62,7 +62,7 @@ test_that("a q projection on aligned grids multiplies q read without convexity",
   log_mu_base <- c(-5, -4.9, -4.7, -4.6)
   base <- base_table(x_start = 60, as_at = 2020, log_mu = log_mu_base)
   log_factor <- make_log_factor(0:3, 0:10)
-  projection <- q_projection_table(x_start = 60, t_start = 2015, log_factor)
+  projection <- projection_table_q(x_start = 60, t_start = 2015, log_factor)
 
   q <- -expm1(-exp(log_mu_base)) * exp(log_factor - log_factor[, 6])
   expect_identical(values_of(base + projection), as.vector(log(-log1p(-q))))
@@ -74,11 +74,11 @@ test_that("a projection with no change in P gives back the base table", {
   flat <- matrix(0, nrow = 4, ncol = 11)
 
   expect_identical(
-    values_of(base + log_mu_projection_table(60, 2015, flat)),
+    values_of(base + projection_table_log_mu(60, 2015, flat)),
     rep(log_mu_base, 11)
   )
   expect_equal(
-    values_of(base + q_projection_table(60, 2015, flat)),
+    values_of(base + projection_table_q(60, 2015, flat)),
     rep(log_mu_base, 11),
     tolerance = 1e-14
   )
@@ -89,8 +89,8 @@ test_that("a table made into a projection and added to its own base period gives
   table <- mortality_table(x_start = 60, t_start = 2015, log_mu = log_mu)
   base <- base_table(x_start = 60, as_at = 2020, log_mu = log_mu[, 6])
 
-  from_log_mu <- base + as_log_mu_projection_table(table)
-  from_q <- base + as_q_projection_table(table)
+  from_log_mu <- base + as_projection_table_log_mu(table)
+  from_q <- base + as_projection_table_q(table)
 
   for (result in list(from_log_mu, from_q)) {
     expect_identical(attr(result, "x_start"), attr(table, "x_start"))
@@ -99,12 +99,12 @@ test_that("a table made into a projection and added to its own base period gives
   }
 })
 
-test_that("as_q_projection_table() and as_log_mu_projection_table() set P from a table", {
+test_that("as_projection_table_q() and as_projection_table_log_mu() set P from a table", {
   log_mu <- -4.8 + make_log_factor(0:3, 0:10)
   table <- mortality_table(x_start = 60.5, t_start = 2015.5, log_mu = log_mu, name = "T")
 
-  q_projection <- as_q_projection_table(table)
-  expect_s3_class(q_projection, "q_projection_table")
+  q_projection <- as_projection_table_q(table)
+  expect_s3_class(q_projection, "projection_table_q")
   expect_identical(values_of(q_projection), as.vector(log(-expm1(-exp(log_mu)))))
   expect_identical(dim(q_projection), dim(log_mu))
   expect_identical(attr(q_projection, "x_start"), datey::durationy(60.5))
@@ -112,15 +112,15 @@ test_that("as_q_projection_table() and as_log_mu_projection_table() set P from a
   expect_identical(name(q_projection), "T")
   expect_null(attr(q_projection, "terminal_age"))
 
-  log_mu_projection <- as_log_mu_projection_table(table)
-  expect_s3_class(log_mu_projection, "log_mu_projection_table")
+  log_mu_projection <- as_projection_table_log_mu(table)
+  expect_s3_class(log_mu_projection, "projection_table_log_mu")
   expect_identical(values_of(log_mu_projection), as.vector(log_mu))
 
   base <- base_table(x_start = 60, as_at = 2020, log_mu = -4)
-  expect_error(as_q_projection_table(base), "must be a `mortality_table`")
-  expect_error(as_log_mu_projection_table(log_mu), "must be a `mortality_table`")
+  expect_error(as_projection_table_q(base), "must be a `mortality_table`")
+  expect_error(as_projection_table_log_mu(log_mu), "must be a `mortality_table`")
   expect_error(
-    as_q_projection_table(mortality_table(60, 2020, log_mu = matrix(-800))),
+    as_projection_table_q(mortality_table(60, 2020, log_mu = matrix(-800))),
     "log q implied by `x` must all be finite"
   )
 })
@@ -129,7 +129,7 @@ test_that("P at an as-at date between periods is interpolated in cohort-period s
   log_mu_base <- c(-5, -4.9, -4.7, -4.6)
   base <- base_table(x_start = 60, as_at = 2020.25, log_mu = log_mu_base)
   log_factor <- make_log_factor(55:70, 2015:2025)
-  projection <- log_mu_projection_table(x_start = 55, t_start = 2015, log_factor)
+  projection <- projection_table_log_mu(x_start = 55, t_start = 2015, log_factor)
 
   table <- base + projection
   expect_identical(attr(table, "x_start"), datey::durationy(55))
@@ -162,7 +162,7 @@ test_that("P at an as-at date between periods is interpolated in cohort-period s
 test_that("the grid is the base table's, extended to cover the projection", {
   log_mu_base <- c(-5, -4.9, -4.7, -4.6)
   base <- base_table(x_start = 60, as_at = 2020.5, log_mu = log_mu_base)
-  projection <- log_mu_projection_table(
+  projection <- projection_table_log_mu(
     x_start = 50.5,
     t_start = 2000,
     make_log_factor(0:20, 0:40)
@@ -180,14 +180,14 @@ test_that("the grid is the base table's, extended to cover the projection", {
 
   # A base table that already covers a projection is not extended.
   wide <- base_table(x_start = 40, as_at = 2020.5, log_mu = rep(-5, 40))
-  narrow <- log_mu_projection_table(60, 2010, make_log_factor(0:5, 0:20))
+  narrow <- projection_table_log_mu(60, 2010, make_log_factor(0:5, 0:20))
   expect_identical(dim(wide + narrow), c(40L, 22L))
   expect_identical(attr(wide + narrow, "t_start"), datey::datey(2009.5))
 })
 
 test_that("a projected q is capped at 1 - u and a small q is left alone", {
   base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-40, 2.5))
-  projection <- q_projection_table(60, 2020, rbind(c(0, -10), c(0, 10)))
+  projection <- projection_table_q(60, 2020, rbind(c(0, -10), c(0, 10)))
   values <- unclass(base + projection)
   expect_identical(
     as.vector(values[, 2]),
@@ -201,7 +201,7 @@ test_that("a projected q is capped at 1 - u and a small q is left alone", {
   # Only a q that underflows to zero is refused.
   tiny <- base_table(x_start = 60, as_at = 2020, log_mu = -700)
   expect_error(
-    tiny + q_projection_table(60, 2020, matrix(c(0, -100), nrow = 1)),
+    tiny + projection_table_q(60, 2020, matrix(c(0, -100), nrow = 1)),
     "projected log mu must all be finite"
   )
 })
@@ -210,20 +210,20 @@ test_that("the as-at date must lie within the projection's periods", {
   base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9))
   log_factor <- make_log_factor(0:1, 0:10)
   expect_error(
-    base + log_mu_projection_table(60, 2021, log_factor),
+    base + projection_table_log_mu(60, 2021, log_factor),
     "as-at date \\(2020-01-01.0\\) must lie within the projection's periods \\(2021-01-01.0 to 2031-01-01.0\\)"
   )
-  expect_error(base + log_mu_projection_table(60, 2009, log_factor), "must lie within")
-  expect_no_error(base + log_mu_projection_table(60, 2010, log_factor))
-  expect_no_error(base + log_mu_projection_table(60, 2020, log_factor))
+  expect_error(base + projection_table_log_mu(60, 2009, log_factor), "must lie within")
+  expect_no_error(base + projection_table_log_mu(60, 2010, log_factor))
+  expect_no_error(base + projection_table_log_mu(60, 2020, log_factor))
 })
 
 test_that("the result is named after both parts when both are named", {
   log_factor <- make_log_factor(0:1, 0:10)
   base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9))
   named_base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9), name = "S4PFA")
-  projection <- q_projection_table(60, 2015, log_factor)
-  named_projection <- q_projection_table(60, 2015, log_factor, name = "CMI_2025(0.015)")
+  projection <- projection_table_q(60, 2015, log_factor)
+  named_projection <- projection_table_q(60, 2015, log_factor, name = "CMI_2025(0.015)")
 
   expect_identical(name(named_base + named_projection), "S4PFA + CMI_2025(0.015)")
   expect_null(name(base + named_projection))
@@ -232,7 +232,7 @@ test_that("the result is named after both parts when both are named", {
 
 test_that("the result is an ordinary mortality_table", {
   base <- base_table(x_start = 60.5, as_at = 2020.5, q = c(0.01, 0.012, 0.0145))
-  projection <- q_projection_table(60.5, 2015.5, make_log_factor(0:2, 0:10))
+  projection <- projection_table_q(60.5, 2015.5, make_log_factor(0:2, 0:10))
   table <- base + projection
   .i <- list(birth = datey::datey(1950))
   expect_identical(terminal(table, .i), datey::datey(1950) + terminal_age(base))
@@ -242,7 +242,7 @@ test_that("the result is an ordinary mortality_table", {
 test_that("a base table and a projection can only be added to each other", {
   log_factor <- make_log_factor(0:1, 0:10)
   base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9))
-  projection <- log_mu_projection_table(60, 2015, log_factor)
+  projection <- projection_table_log_mu(60, 2015, log_factor)
   table <- mortality_table(base)
   message <- "can only be added to each other"
 

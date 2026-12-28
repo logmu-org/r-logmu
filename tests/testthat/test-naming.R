@@ -154,16 +154,16 @@ test_that("a column name may hold a full stop but not begin with one", {
 })
 
 test_that("a column with a full stop, a space or non-English letters is usable in an analysis", {
-  basis <- settings(overdispersion = 1)
+  basis <- settings()
   flat <- mortality_const(log_mu = -4)
-  expected <- aev(data_with_column("pension"), mortality = flat, weight = .i$pension, settings = basis)
+  expected <- aev(data_with_column("pension"), mortality = flat, weight = .i$pension, overdispersion = 1, settings = basis)
 
-  dotted <- aev(data_with_column("pension.amount"), mortality = flat, weight = .i$pension.amount, settings = basis)
-  spaced <- aev(data_with_column("Pension amount"), mortality = flat, weight = .i$`Pension amount`, settings = basis)
+  dotted <- aev(data_with_column("pension.amount"), mortality = flat, weight = .i$pension.amount, overdispersion = 1, settings = basis)
+  spaced <- aev(data_with_column("Pension amount"), mortality = flat, weight = .i$`Pension amount`, overdispersion = 1, settings = basis)
   data_in_chinese <- data_with_column(pension_in_chinese)
   # `.i$"..."`, built as a call so that this file stays ASCII.
   field <- call("$", quote(.i), pension_in_chinese)
-  quoted <- eval(bquote(aev(data_in_chinese, mortality = flat, weight = .(field), settings = basis)))
+  quoted <- eval(bquote(aev(data_in_chinese, mortality = flat, weight = .(field), overdispersion = 1, settings = basis)))
 
   for (result in list(dotted, spaced, quoted)) {
     expect_identical(unclass(result)[c("A", "E", "V")], unclass(expected)[c("A", "E", "V")])
@@ -173,7 +173,7 @@ test_that("a column with a full stop, a space or non-English letters is usable i
 # ---- struct fields -----------------------------------------------------------
 
 test_that("a struct field name is an identifier", {
-  keys <- categorical_encoded(c(1, 2), categorical(2, name = "types"))
+  keys <- category_codes(c(1, 2), category_domain(2, name = "types"))
   expect_no_error(category_map(keys, data.frame(easting = c(1, 2), north_ing = c(3, 4))))
   for (bad in c("a__b", "a_", "_a", "a.b", "grid ref", pension_in_chinese)) {
     values <- data.frame(c(1, 2))

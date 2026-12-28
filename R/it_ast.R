@@ -42,7 +42,7 @@
 
 # `.i$` fields that user code may never reference: the record `count`, and the
 # whole `E2R_` prefix rather than the three columns an `exp_data` carries today,
-# so that a column such as `E2R_cap` -- which `simulate()` reads and then drops
+# so that a column such as `E2R_cap` -- which `simulate_exp_data()` reads and then drops
 # -- is as unreachable as `E2R_died`, and the next such column needs no change
 # here. CASE-INSENSITIVE, because `exp_data()` recognises its special columns
 # that way, so a column it accepted as `COUNT` is still the count. `birth` and
@@ -490,7 +490,7 @@ it_build <- function(e, env) {
 # Build the AST from an already-captured (substituted) argument `q`. A `~ ...`
 # formula is parsed on its right-hand side, in the formula's own environment;
 # anything else is parsed as a bare expression in `env`. This is the single
-# coercion path shared by `it_ast()`, `pronoun_expressions()` and the concept
+# coercion path shared by `it_ast()`, `parse_expression()` and the concept
 # constructors, so every form folds the same way.
 it_capture <- function(q, env) {
   if (is.call(q) && identical(q[[1L]], quote(`~`))) {
@@ -607,7 +607,7 @@ it_eval <- function(node, .i, .t = NULL, obj_fn = function(o, .i, .t) o) {
     call = {
       # `if`/`ifelse` select PER INDIVIDUAL -- the condition is time-invariant,
       # so it is one value per individual -- and `.i` may hold many individuals
-      # at once, which is how `simulate()` evaluates a mortality over a whole
+      # at once, which is how `simulate_exp_data()` evaluates a mortality over a whole
       # population click by click. Both branches are evaluated and the
       # condition picks between them element by element, recycling the shorter
       # of the three as R's own `ifelse()` would. A one-individual call is the

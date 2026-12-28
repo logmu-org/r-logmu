@@ -45,7 +45,7 @@ test_that("a variation expression scales, selects and adds variations", {
 test_that("a variation expression may only refer to variations", {
   expect_error(variation(base), "may only reference `variation` objects; got a `mortality_const`")
   expect_error(variation(seasonal + base), "may only reference `variation` objects")
-  expect_error(variation(if (.i$male) seasonal else age(65, 95)), "may only reference `variation`")
+  expect_error(variation(if (.i$male) seasonal else include_age(65, 95)), "may only reference `variation`")
 })
 
 test_that("a variation expression prints its expression", {
@@ -86,7 +86,7 @@ test_that("`+` on anything else is refused, and so is every other operator", {
   expect_error(base + base, "not defined for logmu function objects")
   expect_error(seasonal + 1, "adds a `variation` to a `mortality` or to another `variation`")
   expect_error(1 + seasonal, "adds a `variation` to a `mortality`")
-  expect_error(seasonal + age(65, 95), "adds a `variation` to a `mortality`")
+  expect_error(seasonal + include_age(65, 95), "adds a `variation` to a `mortality`")
   expect_error(seasonal * 2, "not defined for logmu function objects")
   expect_error(base - seasonal, "not defined for logmu function objects")
   expect_error(-seasonal, "not defined for logmu function objects")
@@ -94,7 +94,7 @@ test_that("`+` on anything else is refused, and so is every other operator", {
 
 test_that("a mortality expression may refer to mortalities and variations, and to nothing else", {
   expect_true(is_mortality(mortality(if (.i$male) base + seasonal else base)))
-  expect_error(mortality(base + age(65, 95)), "may only reference `mortality` and `variation`")
+  expect_error(mortality(base + include_age(65, 95)), "may only reference `mortality` and `variation`")
 })
 
 # ---- terminal() ------------------------------------------------------------

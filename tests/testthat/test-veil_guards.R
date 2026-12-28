@@ -6,7 +6,7 @@
 
 # Tests the guards that turn malformed input into a named error rather than a wrong number or a dead
 # session. Every case here is one an ordinary user cannot reach through the R constructors -- an
-# include is built by `period()` and friends, `indicator()` refuses `.t`, and `exp_data` validation
+# include is built by `include_period()` and friends, `indicator()` refuses `.t`, and `exp_data` validation
 # will refuse missing dates. That is exactly why they are tested at this level: the engine is meant
 # to be reachable from a Python or C# front end that has none of those constructors, so it has to
 # hold its own preconditions rather than trust the caller to have held them.

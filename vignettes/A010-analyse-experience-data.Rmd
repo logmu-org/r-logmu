@@ -31,7 +31,7 @@ theory is in [A over E](B020-a-over-e.html).
 ## The data
 
 [Load data](A005-load-data.html) covers getting your own records into an
-`exp_data`. Here `simulate()` makes one, so that you can run everything below.
+`exp_data`. Here `simulate_exp_data()` makes one, so that you can run everything below.
 
 ```{r data}
 set.seed(2026)
@@ -42,7 +42,7 @@ population <- data.frame(
   birth = datey::datey(2015 - (60 + 35 * rbeta(lives, 1.2, 2.2))),
   sex = encode(
     sample(c("F", "M"), lives, replace = TRUE),
-    categorical(labels = c("F", "M"))
+    category_domain(labels = c("F", "M"))
   ),
   pension = round(exp(rnorm(lives, log(8000), 0.9)))
 )
@@ -51,8 +51,8 @@ population <- data.frame(
 ```{r truth, include = FALSE}
 truth <- mortality(
   (
-    if (.i$sex == "M") gompertz_mortality(log_mu_0 = -3.55, slope_x = 0.09)
-    else gompertz_mortality(log_mu_0 = -4.05, slope_x = 0.12)
+    if (.i$sex == "M") mortality_gompertz(log_mu_0 = -3.55, slope_x = 0.09)
+    else mortality_gompertz(log_mu_0 = -4.05, slope_x = 0.12)
   ) - 0.2 * log(.i$pension / 8000)
 )
 ```
@@ -61,7 +61,7 @@ The mortality that these lives follow is called `truth`. I'll show it at the end
 and, as with real data, we'll see how much we can find out before then.
 
 ```{r simulate}
-portfolio <- simulate(
+portfolio <- simulate_exp_data(
   truth,
   lives = population,
   exp_start = datey::datey(2015),
@@ -77,18 +77,20 @@ mortality look lighter than it is. `?data_findings` lists them.
 
 ## Actual and expected for everybody
 
-`aev()` needs a mortality to compare with and an overdispersion.
+`aev()` needs a mortality to compare with, a weight and an overdispersion.
 
 ```{r overall}
-reference <- default_mortality()
-basis <- settings(overdispersion = 2)
+reference <- mortality_default()
 
-aev(portfolio, reference, settings = basis)
+aev(portfolio, reference, weight = 1, overdispersion = 2)
 ```
 
-`default_mortality()` is a simple curve that lies between typical pensioner
+`mortality_default()` is a simple curve that lies between typical pensioner
 mortality for men and for women. In your own work you would use a table suited
 to the portfolio.
+
+The weight says what is being counted, and `weight = 1` counts lives. It has no
+default, so that the choice is always in front of you.
 
 Overdispersion allows for deaths varying by more than they would if they were
 independent. It has no default, because **logmu** cannot know what is right for
@@ -111,18 +113,19 @@ a residual as far from zero as 2.2 would come up by chance less than one time in
 
 ## Break it down
 
-One number can hide a lot, so the next step is to divide the data up. `ages()`
-and `periods()` make bands of age and calendar time, and `includes()` puts
+One number can hide a lot, so the next step is to divide the data up. `by_age()`
+and `by_period()` make bands of age and calendar time, and `includes()` puts
 several breakdowns into one analysis.
 
 ```{r by-age}
-by_age <- ages(60, 100, by = 5)
+by_age <- by_age(60, 100, width = 5)
 
 everybody <- aev(
   portfolio,
   reference,
-  breakdown = includes(by_age, periods(2015, 2020, by = 1)),
-  settings = basis
+  weight = 1,
+  overdispersion = 2,
+  breakdown = includes(by_age, by_period(2015, 2020, width = 1))
 )
 everybody
 ```
@@ -149,14 +152,15 @@ problem with the data.
 
 ## Compare groups
 
-`categories()` divides the data by a column that holds categories:
+`by_category()` divides the data by a column that holds categories:
 
 ```{r by-sex}
 aev(
   portfolio,
   reference,
-  breakdown = categories(.i$sex, .source = portfolio),
-  settings = basis
+  weight = 1,
+  overdispersion = 2,
+  breakdown = by_category(.i$sex, .source = portfolio)
 )
 ```
 
@@ -170,16 +174,18 @@ age bands. `include` says who to count:
 men <- aev(
   portfolio,
   reference,
-  include = category(.i$sex, "M"),
-  breakdown = by_age,
-  settings = basis
+  weight = 1,
+  overdispersion = 2,
+  include = include_category(.i$sex, "M"),
+  breakdown = by_age
 )
 women <- aev(
   portfolio,
   reference,
-  include = category(.i$sex, "F"),
-  breakdown = by_age,
-  settings = basis
+  weight = 1,
+  overdispersion = 2,
+  include = include_category(.i$sex, "F"),
+  breakdown = by_age
 )
 ```
 
@@ -200,10 +206,11 @@ well each one fits, but not how men compare with women.
 
 So far every life has counted equally. Liabilities depend on amounts, and if
 people with larger pensions live longer then counting lives will overstate how
-quickly the liabilities run off. Giving a `weight` counts pounds and not people:
+quickly the liabilities run off. A `weight` of the pension counts pounds and not
+people:
 
 ```{r amounts}
-aev(portfolio, reference, weight = .i$pension, settings = basis)
+aev(portfolio, reference, weight = .i$pension, overdispersion = 2)
 ```
 
 By lives there were more deaths than expected, but by amounts there were about 10%
@@ -211,15 +218,16 @@ fewer. The confidence interval is wider too, even though the data is the same,
 because the result now depends more on a small number of people with large
 pensions. `aev()` allows for that in `V`, which uses the square of the weight.
 
-Bands of pension show where the difference comes from. `bands()` works like
-`ages()` but for any column of numbers:
+Bands of pension show where the difference comes from. `by_value()` works like
+`by_age()` but for any column of numbers:
 
 ```{r by-pension}
 by_pension <- aev(
   portfolio,
   reference,
-  breakdown = bands(.i$pension, thresholds = c(4000, 8000, 16000)),
-  settings = basis
+  weight = 1,
+  overdispersion = 2,
+  breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(4000, 8000, 16000))
 )
 plot(by_pension)
 ```
@@ -236,10 +244,10 @@ start with a full stop apply to all of them:
 
 ```{r batch}
 results <- batch(
-  lives = aev(portfolio, reference),
+  lives = aev(portfolio, reference, weight = 1),
   amounts = aev(portfolio, reference, weight = .i$pension),
   .breakdown = by_age,
-  .settings = basis
+  .overdispersion = 2
 )
 results$amounts
 ```

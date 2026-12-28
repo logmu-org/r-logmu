@@ -62,7 +62,7 @@ test_that("no include leaves the exposure alone", {
 })
 
 test_that("an absolute period clips to its own bounds", {
-  inc <- period(2010, 2020)
+  inc <- include_period(2010, 2020)
   res <- integrate_one(inc)
 
   expect_equal(res$integral, resolved_years(inc), tolerance = 1e-12)
@@ -70,7 +70,7 @@ test_that("an absolute period clips to its own bounds", {
 })
 
 test_that("an age band clips per individual", {
-  inc <- age(65, 95)
+  inc <- include_age(65, 95)
   res <- integrate_one(inc)
 
   expect_equal(res$integral, resolved_years(inc), tolerance = 1e-12)
@@ -78,7 +78,7 @@ test_that("an age band clips per individual", {
 })
 
 test_that("an offset band uses the field it names", {
-  inc <- band(.t - .i$retirement, 0, 5)
+  inc <- include_band(.t - .i$retirement, 0, 5)
   res <- integrate_one(inc)
 
   # The middle individual has no retirement date, so contributes nothing -- and gets there without
@@ -92,10 +92,10 @@ test_that("an offset band uses the field it names", {
 test_that("a computed offset agrees with the bare field it reduces to", {
   # Every retirement here is after the birth, so `max` of the two IS the retirement. The computed
   # form must therefore give exactly what naming the field gives.
-  computed <- band(.t - max(.i$birth, .i$retirement), 0, 5)
+  computed <- include_band(.t - max(.i$birth, .i$retirement), 0, 5)
 
   expect_equal(integrate_one(computed)$integral,
-               integrate_one(band(.t - .i$retirement, 0, 5))$integral,
+               integrate_one(include_band(.t - .i$retirement, 0, 5))$integral,
                tolerance = 1e-12)
   expect_equal(integrate_one(computed)$integral, resolved_years(computed), tolerance = 1e-12)
 })
@@ -106,15 +106,15 @@ test_that("a computed offset is really computed, not reduced to one of its field
   # is what would happen if the expression were being quietly resolved to a single column.
   # Ages 60-65 rather than 0-5, so that every band lands inside the exposure window and a zero means
   # the offset was missing rather than that the interval fell outside the data.
-  computed <- band(.t - min(.i$birth, .i$retirement), 60, 65)
+  computed <- include_band(.t - min(.i$birth, .i$retirement), 60, 65)
 
   expect_equal(integrate_one(computed)$integral, c(5, 0, 5), tolerance = 1e-12)
-  expect_equal(integrate_one(age(60, 65))$integral, c(5, 5, 5), tolerance = 1e-12)
+  expect_equal(integrate_one(include_age(60, 65))$integral, c(5, 5, 5), tolerance = 1e-12)
   expect_equal(integrate_one(computed)$integral, resolved_years(computed), tolerance = 1e-12)
 })
 
 test_that("intersecting includes applies both", {
-  inc <- age(65, 95) & period(2010, 2020)
+  inc <- include_age(65, 95) & include_period(2010, 2020)
   res <- integrate_one(inc)
 
   expect_equal(res$integral, resolved_years(inc), tolerance = 1e-12)
@@ -125,7 +125,7 @@ test_that("intersecting includes applies both", {
 })
 
 test_that("a gate empties an individual entirely", {
-  inc <- period(2010, 2020) & ~ .i$smoker
+  inc <- include_period(2010, 2020) & ~ .i$smoker
   res <- integrate_one(inc)
 
   expect_equal(res$integral, resolved_years(inc), tolerance = 1e-12)
@@ -141,7 +141,7 @@ test_that("an include disjoint from the exposure contributes nothing rather than
   narrow$E2R_start <- datey_clicks(rep(2030, 3) * clicks_per_year)
   narrow$E2R_end <- datey_clicks(rep(2040, 3) * clicks_per_year)
 
-  res <- integrate_one(period(2010, 2020), narrow)
+  res <- integrate_one(include_period(2010, 2020), narrow)
 
   expect_equal(res$integral, rep(0, 3), tolerance = 1e-12)
   expect_equal(res$died_value, rep(0, 3), tolerance = 1e-12)
@@ -155,7 +155,7 @@ test_that("the clip bites at whichever end the exposure does not cover", {
   narrow$E2R_start <- datey_clicks(rep(2015, 3) * clicks_per_year)
   narrow$E2R_end <- datey_clicks(rep(2025, 3) * clicks_per_year)
 
-  res <- integrate_one(period(2010, 2020), narrow)
+  res <- integrate_one(include_period(2010, 2020), narrow)
 
   expect_equal(res$integral, rep(5, 3), tolerance = 1e-12)
   expect_equal(res$died_value, rep(0, 3), tolerance = 1e-12)
@@ -167,7 +167,7 @@ test_that("a death survives a clip that does not cut the end off", {
   narrow$E2R_start <- datey_clicks(rep(2015, 3) * clicks_per_year)
   narrow$E2R_end <- datey_clicks(rep(2018, 3) * clicks_per_year)
 
-  res <- integrate_one(period(2010, 2020), narrow)
+  res <- integrate_one(include_period(2010, 2020), narrow)
 
   expect_equal(res$integral, rep(3, 3), tolerance = 1e-12)
   expect_equal(res$died_value, rep(1, 3), tolerance = 1e-12)
@@ -177,7 +177,7 @@ test_that("a survivor stays a survivor whatever the clip does", {
   alive <- cols
   alive$E2R_died <- c(FALSE, FALSE, FALSE)
 
-  res <- integrate_one(period(2010, 2020), alive)
+  res <- integrate_one(include_period(2010, 2020), alive)
 
   expect_equal(res$integral, rep(10, 3), tolerance = 1e-12)
   expect_equal(res$died_value, rep(0, 3), tolerance = 1e-12)
@@ -186,7 +186,7 @@ test_that("a survivor stays a survivor whatever the clip does", {
 test_that("the clip applies to a real integrand, not just to a constant", {
   # Age integrates over the clipped window rather than the whole exposure, which is the point: the
   # clip moves where the time vector starts and ends, so everything sampled on it moves with it.
-  inc <- period(2010, 2020)
+  inc <- include_period(2010, 2020)
   res <- cpp_veil_integrate(it_ast(~ .x), cols, quarter_scale, inc)
 
   from <- 2010 - birth_years

@@ -233,7 +233,7 @@ test_that("a zero row and column names the parameter it belongs to", {
   expect_identical(res$failed_parameter, 1L)
 })
 
-test_that("two identical covariates are caught at the second of them", {
+test_that("two identical variables are caught at the second of them", {
   # The realistic collinearity: the third covariate is a copy of the first. Chosen so that
   # A = t(X) %*% X has power-of-two entries and the failing pivot is exactly zero rather than a
   # rounding-sized negative, which keeps the test from depending on which way the last bit fell.
@@ -324,7 +324,7 @@ test_that("a shape mismatch is a caller error", {
 
 # THE NEAR-SINGULARITY TEST AND THE FAILURE CODES.
 #
-# Exact positivity is too weak on its own. Two covariates agreeing to twelve digits give a small
+# Exact positivity is too weak on its own. Two variables agreeing to twelve digits give a small
 # POSITIVE pivot, so the factorisation succeeds and the inverse comes back enormous -- a fit that
 # looks like an answer and is not one. The pivot is therefore compared with the diagonal entry it
 # came from, and that ratio is `1 - R^2`: the fraction of a covariate that is its own rather than a
@@ -401,7 +401,7 @@ test_that("the failure codes tell a NaN apart from a singularity", {
   expect_identical(factorise(diag(3))$status, "ok")
 })
 
-test_that("the dependency names the earlier covariates rather than the pivot", {
+test_that("the dependency names the earlier variables rather than the pivot", {
 
   # THE PIVOT INDEX IS NOT THE CULPRIT. Columns 1 and 3 are identical, so the factorisation fails at
   # column 3 -- because 1 and 2 are still independent -- and reporting that index alone would send a

@@ -137,7 +137,7 @@ test_that("a fit distributes one square per diagonal, shared by both triangles",
 
 test_that("the diagonals then cost less than they did, and the answers do not move", {
   # Measured slot evaluations with the optimisation in place. What they are worth is the difference
-  # from the numbers without it -- 4881, 9213 and 14625 for one, two and three shaped covariates in
+  # from the numbers without it -- 4881, 9213 and 14625 for one, two and three shaped variables in
   # the larger fixture this fit is a small version of -- which is a saving of 1080 slot evaluations
   # per term beyond the first, exactly one triangle entry's worth.
   expect_equal(squares_fit(1)$runs[[1]]$slot_evaluations, 230L)

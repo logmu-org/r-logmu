@@ -57,7 +57,7 @@ constant_mortality <- mortality_const(log_mu = log_mu_value)
 # `mortality` is the BASE, and the recipe adds `sum_j beta_j X_j` to it. Beta defaults to zeros, so
 # an oracle written against the base mortality alone still holds: `0 * X` is exactly zero for a
 # finite covariate and adding it changes no bit.
-fit <- function(terms = list(), mortality = it_obj(constant_mortality), weight = NULL,
+fit_model <- function(terms = list(), mortality = it_obj(constant_mortality), weight = NULL,
                 include = NULL, time_scale = quarter_scale, columns = cols,
                 keep_contributions = TRUE, threads = 1L,
                 beta = rep(0, length(terms))) {
@@ -93,7 +93,7 @@ test_that("with no terms the fit reduces to the log-likelihood, and E is an A/E'
   # THE SHARPEST ORACLE AVAILABLE, and it is exact rather than approximate: E is
   # `integrate(mu * w)` in both recipes, so two different assemblies of the same
   # integrand must produce the identical double, not merely a close one.
-  res <- fit(weight = it_ast(~ .i$amount))
+  res <- fit_model(weight = it_ast(~ .i$amount))
   reference <- aev(weight = it_ast(~ .i$amount))
 
   expect_identical(res$E, reference$E)
@@ -110,7 +110,7 @@ test_that("with no terms the fit reduces to the log-likelihood, and E is an A/E'
 test_that("a single constant term of one collapses every family onto an A/E", {
   # X = 1 makes the score's expected part, the information and the A/E's own E
   # the same integral, and the second-moment triangle the A/E's V.
-  res <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
+  res <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
   reference <- aev(weight = it_ast(~ .i$amount))
 
   expect_identical(res$term_count, 1L)
@@ -131,7 +131,7 @@ test_that("the packed triangle is upper, row-major, and symmetric in its two ind
   # Constant terms of 2 and 3, so the six integrals are the plain E scaled by
   # 4, 6 and 9 -- and the middle one is the only place a transposed index would
   # not show up as an obviously wrong magnitude.
-  res <- fit(terms = list(it_ast(~ 2), it_ast(~ 3)), weight = it_ast(~ .i$amount))
+  res <- fit_model(terms = list(it_ast(~ 2), it_ast(~ 3)), weight = it_ast(~ .i$amount))
   reference <- aev(weight = it_ast(~ .i$amount))
 
   expect_identical(res$term_count, 2L)
@@ -150,7 +150,7 @@ test_that("three terms pin the packing order, which two terms cannot", {
   # is the smallest case where the two orders differ, and they differ in exactly
   # one adjacent pair -- row-major gives (0,2) before (1,1), column-major the
   # reverse.
-  res <- fit(terms = list(it_ast(~ 2), it_ast(~ 3), it_ast(~ 5)),
+  res <- fit_model(terms = list(it_ast(~ 2), it_ast(~ 3), it_ast(~ 5)),
              weight = it_ast(~ .i$amount))
   reference <- aev(weight = it_ast(~ .i$amount))
 
@@ -160,9 +160,9 @@ test_that("three terms pin the packing order, which two terms cannot", {
   expect_equal(res$ew_xx, reference$E * c(4, 6, 10, 9, 15, 25), tolerance = 1e-12)
 })
 
-test_that("time-invariant covariates cost no vector work however many there are", {
+test_that("time-invariant variables cost no vector work however many there are", {
   # THE SOLE WITNESS TO THE HOIST, and the reason the integrands are spelled with
-  # `mu` innermost. Where the covariates and the weight do not vary over an
+  # `mu` innermost. Where the variables and the weight do not vary over an
   # individual's exposure, every one of the k(k+1)/2 information integrals should
   # peel down to a scalar multiple of the SAME `integrate(mu)` -- so the vector
   # work must not grow with the number of parameters, even though the number of
@@ -175,15 +175,15 @@ test_that("time-invariant covariates cost no vector work however many there are"
   # expression is used here and not `constant_mortality`.
   # THE THREE TERMS MUST BE DISTINCT, and the first version of this test got that
   # wrong. Repeating one term three times leaves the vector work flat whatever
-  # the hoist does, because the sharing pass merges the identical covariates and
+  # the hoist does, because the sharing pass merges the identical variables and
   # the identical products -- the test passed with `passHoistFromIntegrate`
   # switched off entirely, which is what found it.
   gompertz <- it_ast(~ -10.5 + 0.09 * .x)
   distinct <- list(it_ast(~ .i$male), it_ast(~ .i$amount), it_ast(~ .b))
 
-  one <- fit(terms = distinct[1], mortality = gompertz,
+  one <- fit_model(terms = distinct[1], mortality = gompertz,
              weight = it_ast(~ .i$amount), keep_contributions = FALSE)
-  three <- fit(terms = distinct, mortality = gompertz,
+  three <- fit_model(terms = distinct, mortality = gompertz,
                weight = it_ast(~ .i$amount), keep_contributions = FALSE)
 
   expect_identical(one$output_count, 6L)
@@ -205,7 +205,7 @@ test_that("time-invariant covariates cost no vector work however many there are"
 
 test_that("the weight is linear in the information and squared in the second moment", {
   # The one asymmetry between the two triangles, and the reason there are two.
-  res <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
+  res <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
 
   amounts <- cols$amount
   expect_equal(res$ew_xx, sum(mu_value * amounts * exposure_years), tolerance = 1e-12)
@@ -216,7 +216,7 @@ test_that("an indicator weight collapses the two triangles onto each other", {
   # `w * w` simplifies to `w` where the scan proves the weight is zero or one,
   # so the second-moment triangle becomes the same operand as the information.
   # Bit-identical, since it is one integral read twice.
-  res <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$male))
+  res <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$male))
 
   expect_identical(res$ew2_xx, res$ew_xx)
 })
@@ -226,7 +226,7 @@ test_that("a term that varies over time is integrated at the midpoints", {
   # oracle is the midpoint sum rather than the true integral. The diagonal
   # carries age squared, where the midpoint rule is NOT exact -- which is why
   # the expected value is built the same way the engine promises to build it.
-  res <- fit(terms = list(it_ast(~ .x)))
+  res <- fit_model(terms = list(it_ast(~ .x)))
 
   dt <- 1 / 4
   expected_score <- sum(vapply(seq_along(birth_years), function(i) {
@@ -249,7 +249,7 @@ test_that("every total is the sum of its own per-individual contributions", {
   # The oracle for the accumulation itself rather than for any one integrand: a
   # chunk folded twice, or a boundary out by one, moves a total without moving
   # any individual's value.
-  res <- fit(terms = list(it_ast(~ 1), it_ast(~ .x)), weight = it_ast(~ .i$amount))
+  res <- fit_model(terms = list(it_ast(~ 1), it_ast(~ .x)), weight = it_ast(~ .i$amount))
 
   contributions <- res$contributions
   expect_identical(dim(contributions), c(res$output_count, length(birth_years)))
@@ -265,7 +265,7 @@ test_that("every total is the sum of its own per-individual contributions", {
 
 test_that("an include narrows the fit to the individuals it keeps", {
   kept <- include(.i$male)
-  res <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount), include = kept)
+  res <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount), include = kept)
   reference <- aev(weight = it_ast(~ .i$amount), include = kept)
 
   expect_identical(res$records_included, 2L)
@@ -279,8 +279,8 @@ test_that("the thread count cannot move a single digit", {
   terms <- list(it_ast(~ 1), it_ast(~ .x), it_ast(~ .i$male))
   weight <- it_ast(~ .i$amount)
 
-  one <- fit(terms = terms, weight = weight, threads = 1L, keep_contributions = FALSE)
-  many <- fit(terms = terms, weight = weight, threads = 4L, keep_contributions = FALSE)
+  one <- fit_model(terms = terms, weight = weight, threads = 1L, keep_contributions = FALSE)
+  many <- fit_model(terms = terms, weight = weight, threads = 4L, keep_contributions = FALSE)
 
   expect_identical(one$A, many$A)
   expect_identical(one$E, many$E)
@@ -293,7 +293,7 @@ test_that("the thread count cannot move a single digit", {
 test_that("contributions are off unless asked for", {
   # They cost one double per output per individual, and a real fit has
   # 2 + 2k + k(k+1) outputs -- 462 of them at twenty terms.
-  res <- fit(terms = list(it_ast(~ 1)), keep_contributions = FALSE)
+  res <- fit_model(terms = list(it_ast(~ 1)), keep_contributions = FALSE)
 
   expect_length(res$contributions, 0L)
 })
@@ -305,8 +305,8 @@ test_that("beta reaches the accumulation through the mortality it was folded int
   # actual-death families alone apart from the log.
   shifted <- mortality_const(log_mu = log_mu_value + log(2))
 
-  plain <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
-  doubled <- fit(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount),
+  plain <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount))
+  doubled <- fit_model(terms = list(it_ast(~ 1)), weight = it_ast(~ .i$amount),
                  mortality = it_obj(shifted))
 
   expect_equal(doubled$E, plain$E * 2, tolerance = 1e-12)
@@ -358,7 +358,7 @@ test_that("a parameter answers exactly what the same value written into the mort
   viaParameter <- fit_at(list(0.5), list(it_ast(~ 1)))$runs[[1]]
 
   shifted <- mortality_const(log_mu = log_mu_value + 0.5)
-  viaMortality <- fit(terms = list(), mortality = it_obj(shifted), keep_contributions = FALSE)
+  viaMortality <- fit_model(terms = list(), mortality = it_obj(shifted), keep_contributions = FALSE)
 
   expect_equal(viaParameter$E, viaMortality$E, tolerance = 1e-12)
   expect_equal(viaParameter$A, viaMortality$A, tolerance = 1e-12)
@@ -633,7 +633,7 @@ test_that("Omega and Z reach the convergence test", {
 
 # THE DISJOINTNESS PRE-FLIGHT WALK.
 #
-# `disjoint()` is an assertion the user makes and R cannot check. Omitting the off-diagonal
+# `variables(.disjoint = TRUE)` is an assertion the user makes and R cannot check. Omitting the off-diagonal
 # integrals is a COMPILE-TIME decision, so the claim has to be verified against the data BEFORE the
 # fit block is built -- which is why this is the one place a second block and a second crossing are
 # unavoidable.

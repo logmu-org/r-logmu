@@ -47,10 +47,10 @@ with_log_mu <- function(log_mu) {
 }
 
 flat <- mortality_const(log_mu = -4)
-basis <- settings(overdispersion = 2)
+basis <- settings()
 
 test_that("an ungrouped aev is a single record", {
-  res <- aev(data, mortality = flat, settings = basis)
+  res <- aev(data, mortality = flat, weight = 1, overdispersion = 2, settings = basis)
 
   expect_true(is_aev(res))
   expect_equal(length(res), 1L)
@@ -64,12 +64,12 @@ test_that("an ungrouped aev is a single record", {
 
 test_that("a breakdown gives one record per element, carrying both label levels", {
   res <- aev(data,
-             mortality = flat,
-             breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+             mortality = flat, weight = 1, overdispersion = 2,
+             breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
              settings  = basis)
 
   expect_equal(length(res), 3L)
-  expect_identical(names(res), c("< 10000", "10000-20000", ">= 20000"))
+  expect_identical(names(res), c("< 10000", "10000-20000", "\u2265 20000"))
   expect_identical(group_names(res), rep("pension", 3L))
 
   # ONE aev, not a list of them -- the type is vectorised and that was the
@@ -79,10 +79,10 @@ test_that("a breakdown gives one record per element, carrying both label levels"
 
 test_that("disjoint covering groups sum to the ungrouped answer", {
   # The oracle. Thresholds chosen so every record falls in exactly one band.
-  grouped <- aev(data, mortality = flat, weight = .i$pension,
-                 breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+  grouped <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 2,
+                 breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
                  settings = basis)
-  whole <- aev(data, mortality = flat, weight = .i$pension, settings = basis)
+  whole <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 2, settings = basis)
 
   expect_equal(sum(grouped$A), whole$A, tolerance = 1e-12)
   expect_equal(sum(grouped$E), whole$E, tolerance = 1e-12)
@@ -90,9 +90,9 @@ test_that("disjoint covering groups sum to the ungrouped answer", {
 })
 
 test_that("an age breakdown sums the same way", {
-  grouped <- aev(data, mortality = flat,
-                 breakdown = ages(60, 85, by = 5), settings = basis)
-  whole <- aev(data, mortality = flat, settings = basis)
+  grouped <- aev(data, mortality = flat, weight = 1, overdispersion = 2,
+                 breakdown = by_age(60, 85, width = 5), settings = basis)
+  whole <- aev(data, mortality = flat, weight = 1, overdispersion = 2, settings = basis)
 
   # Every individual is between 60 and 85 throughout, so the bands cover the
   # whole exposure. If that stops being true this fails, which is the point.
@@ -104,15 +104,15 @@ test_that("include narrows the population and breakdown divides what is left", {
   males <- include(.i$male)
 
   # Complementary populations add back to everybody.
-  m <- aev(data, mortality = flat, include = males, settings = basis)
-  f <- aev(data, mortality = flat, include = include(!.i$male), settings = basis)
-  whole <- aev(data, mortality = flat, settings = basis)
+  m <- aev(data, mortality = flat, weight = 1, overdispersion = 2, include = males, settings = basis)
+  f <- aev(data, mortality = flat, weight = 1, overdispersion = 2, include = include(!.i$male), settings = basis)
+  whole <- aev(data, mortality = flat, weight = 1, overdispersion = 2, settings = basis)
   expect_equal(m$E + f$E, whole$E, tolerance = 1e-12)
 
   # EVERY BREAKDOWN ELEMENT IS INTERSECTED WITH THE POPULATION. Without that the
   # groups below would sum to the whole portfolio rather than to the males.
-  split_males <- aev(data, mortality = flat, include = males,
-                     breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+  split_males <- aev(data, mortality = flat, weight = 1, overdispersion = 2, include = males,
+                     breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
                      settings = basis)
   expect_equal(sum(split_males$E), m$E, tolerance = 1e-12)
   expect_lt(sum(split_males$E), whole$E)
@@ -125,26 +125,26 @@ test_that("an indicator works as the population include", {
   males <- include(.i$male)
   expect_true(is_indicator(males))
 
-  by_indicator <- aev(data, mortality = flat, include = males, settings = basis)
+  by_indicator <- aev(data, mortality = flat, weight = 1, overdispersion = 2, include = males, settings = basis)
   # Same question written as a band-style gate, which always worked.
-  by_terms <- aev(data, mortality = flat,
-                  include = males & age(0, 200), settings = basis)
+  by_terms <- aev(data, mortality = flat, weight = 1, overdispersion = 2,
+                  include = males & include_age(0, 200), settings = basis)
 
   expect_equal(by_indicator$E, by_terms$E, tolerance = 1e-12)
   expect_gt(by_indicator$E, 0)
 })
 
 test_that("a weight may be an expression, a variable object, or absent", {
-  by_expression <- aev(data, mortality = flat, weight = .i$pension, settings = basis)
+  by_expression <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 2, settings = basis)
 
-  amounts <- static_variable(.i$pension)
-  by_object <- aev(data, mortality = flat, weight = amounts, settings = basis)
+  amounts <- variable(.i$pension)
+  by_object <- aev(data, mortality = flat, weight = amounts, overdispersion = 2, settings = basis)
 
   expect_equal(by_object$E, by_expression$E, tolerance = 1e-14)
   expect_equal(by_object$V, by_expression$V, tolerance = 1e-14)
 
   # No weight is a count of lives, so E and V agree up to the overdispersion.
-  lives <- aev(data, mortality = flat, overdispersion = 1)
+  lives <- aev(data, mortality = flat, weight = 1, overdispersion = 1)
   expect_equal(lives$V, lives$E, tolerance = 1e-12)
 })
 
@@ -160,41 +160,36 @@ test_that("an indicator weight counts the same exposure as the matching subset",
   males <- indicator(.i$male)
 
   as_weight <- aev(data, mortality = flat, weight = males, overdispersion = 1)
-  as_population <- aev(data, mortality = flat, include = males, overdispersion = 1)
+  as_population <- aev(data, mortality = flat, weight = 1, include = males, overdispersion = 1)
 
   expect_equal(as_weight$E, as_population$E, tolerance = 1e-12)
-  expect_lt(as_weight$E, aev(data, mortality = flat, overdispersion = 1)$E)
+  expect_lt(as_weight$E, aev(data, mortality = flat, weight = 1, overdispersion = 1)$E)
 })
 
 test_that("a mortality may be written as an expression over mortality objects", {
-  plain <- aev(data, mortality = flat, overdispersion = 1)
-  raised <- aev(data, mortality = flat + log(2), overdispersion = 1)
+  plain <- aev(data, mortality = flat, weight = 1, overdispersion = 1)
+  raised <- aev(data, mortality = flat + log(2), weight = 1, overdispersion = 1)
 
   # Adding in log mu is multiplying mu, so E doubles and A does not move.
   expect_equal(raised$E, plain$E * 2, tolerance = 1e-12)
   expect_equal(raised$A, plain$A)
 })
 
-test_that("overdispersion scales V alone and the call beats the settings", {
+test_that("overdispersion scales V alone", {
   plain <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 1)
   dispersed <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 4)
 
   expect_identical(dispersed$A, plain$A)
   expect_identical(dispersed$E, plain$E)
   expect_equal(dispersed$V, plain$V * 4, tolerance = 1e-14)
-
-  # A direct argument overrides the settings object rather than being ignored.
-  overridden <- aev(data, mortality = flat, weight = .i$pension,
-                    settings = basis, overdispersion = 4)
-  expect_equal(overridden$V, dispersed$V, tolerance = 1e-14)
 })
 
 test_that("the time scale can be set directly or through settings", {
-  monthly_settings <- settings(overdispersion = 1, time_scale = 1 / 12)
+  monthly_settings <- settings(time_scale = 1 / 12)
 
-  by_settings <- aev(data, mortality = flat, settings = monthly_settings)
-  by_argument <- aev(data, mortality = flat, overdispersion = 1, time_scale = 1 / 12)
-  quarterly <- aev(data, mortality = flat, overdispersion = 1)
+  by_settings <- aev(data, mortality = flat, weight = 1, overdispersion = 1, settings = monthly_settings)
+  by_argument <- aev(data, mortality = flat, weight = 1, overdispersion = 1, time_scale = 1 / 12)
+  quarterly <- aev(data, mortality = flat, weight = 1, overdispersion = 1)
 
   expect_equal(by_settings$E, by_argument$E, tolerance = 1e-14)
 
@@ -202,16 +197,16 @@ test_that("the time scale can be set directly or through settings", {
   # which means this pins that both routes were ACCEPTED, not that either bit.
   expect_equal(by_settings$E, quarterly$E, tolerance = 1e-9)
 
-  expect_error(aev(data, mortality = flat, overdispersion = 1, time_scale = 0.5),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1, time_scale = 0.5),
                "must be one of")
 })
 
 test_that("the thread count cannot move an answer", {
-  single <- aev(data, mortality = flat, weight = .i$pension,
-                breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+  single <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 2,
+                breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
                 settings = basis, threads = 1L)
-  many <- aev(data, mortality = flat, weight = .i$pension,
-              breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+  many <- aev(data, mortality = flat, weight = .i$pension, overdispersion = 2,
+              breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
               settings = basis, threads = 4L)
 
   expect_identical(single$A, many$A)
@@ -220,28 +215,70 @@ test_that("the thread count cannot move an answer", {
 })
 
 test_that("a single include is accepted as a breakdown of one", {
-  one_band <- aev(data, mortality = flat, breakdown = age(60, 85), settings = basis)
+  one_band <- aev(data, mortality = flat, weight = 1, overdispersion = 2, breakdown = include_age(60, 85), settings = basis)
 
   expect_equal(length(one_band), 1L)
   expect_identical(group_names(one_band), "age")
   expect_identical(names(one_band), "60-85")
 })
 
+test_that("weight and overdispersion are required and have no default", {
+  # STATED, NEVER ASSUMED. Each error names its argument, since which argument
+  # is the whole content of it, and the weight's says how to ask for lives.
+  expect_error(aev(data, mortality = flat, overdispersion = 2), "`weight` is required")
+  expect_error(aev(data, mortality = flat, overdispersion = 2), "`weight = 1` for lives")
+  expect_error(aev(data, mortality = flat, weight = 1), "`overdispersion` is required")
+  expect_error(aev(data, mortality = flat, weight = NULL, overdispersion = 2),
+               "`weight` is required")
+
+  # A `settings` supplies neither.
+  expect_error(aev(data, mortality = flat, weight = 1, settings = basis),
+               "`overdispersion` is required")
+})
+
+test_that("a weight of 1 is lives", {
+  # `weight = 1` reaches the engine as no weight at all, so it agrees to the bit
+  # with a weight column of ones, where V = E because the engine folds w * w.
+  ones <- data
+  ones$one <- rep(1, nrow(ones))
+  lives <- aev(data, mortality = flat, weight = 1, overdispersion = 2)
+  by_column <- aev(ones, mortality = flat, weight = .i$one, overdispersion = 2)
+
+  expect_identical(unclass(lives)$A, unclass(by_column)$A)
+  expect_equal(unclass(lives)$E, unclass(by_column)$E, tolerance = 1e-14)
+  expect_equal(unclass(lives)$V, 2 * unclass(lives)$E, tolerance = 1e-14)
+})
+
+test_that("overdispersion must be a single positive number", {
+  run <- function(overdispersion) {
+    aev(data, mortality = flat, weight = 1, overdispersion = overdispersion)
+  }
+  expect_error(run(0), "positive")
+  expect_error(run(-1), "positive")
+  expect_error(run(NaN), "positive")
+  expect_error(run(NA_real_), "positive")
+  expect_error(run(Inf), "positive")
+  expect_error(run(c(2, 3)), "single")
+  expect_error(run("2"), "positive")
+
+  expect_equal(unclass(run(2.5))$V, 2.5 * unclass(run(1))$V, tolerance = 1e-14)
+})
+
 test_that("required arguments are required and the wrong types are refused", {
-  expect_error(aev(data, mortality = flat), "`overdispersion` is required")
-  expect_error(aev(data, settings = basis), "`mortality` is required")
+  expect_error(aev(data, weight = 1, overdispersion = 2), "`mortality` is required")
 
   # `include` is scalar; several go in `breakdown`. The signatures differ so a
   # mix-up errors rather than quietly analysing the wrong thing.
-  expect_error(aev(data, mortality = flat, include = ages(60, 80, by = 10), settings = basis),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 2, include = by_age(60, 80, width = 10), settings = basis),
                "single `include`")
-  expect_error(aev(data, mortality = flat, include = "male", settings = basis),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 2, include = "male", settings = basis),
                "must be an `include`")
-  expect_error(aev(data, mortality = flat, breakdown = "amounts", settings = basis),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 2, breakdown = "amounts", settings = basis),
                "must be an `include` or an `includes`")
 
-  expect_error(aev(list(a = 1), mortality = flat, settings = basis), "must be `exp_data`")
-  expect_error(aev(data, mortality = flat, settings = list(overdispersion = 2)),
+  expect_error(aev(list(a = 1), mortality = flat, weight = 1, overdispersion = 2, settings = basis), "must be `exp_data`")
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 2,
+                   settings = list(time_scale = 1)),
                "must be a `settings`")
 })
 
@@ -250,7 +287,7 @@ test_that("a mortality that underflows to zero returns rather than throwing", {
   # inside the range a table sentinel or a wandering fit would produce. E and V
   # are then zero while A still counts the deaths that happened -- the triple
   # `create_aev()` refuses, arrived at by arithmetic rather than by typing.
-  res <- aev(data, mortality = -800, settings = basis)
+  res <- aev(data, mortality = -800, weight = 1, overdispersion = 2, settings = basis)
 
   expect_true(is_aev(res))
   expect_equal(res$A, 2)
@@ -265,8 +302,8 @@ test_that("one underflowing band does not take the other bands with it", {
   sentinel <- with_log_mu(ifelse(pensions >= 20000, -800, -4))
 
   res <- aev(sentinel,
-             mortality = .i$log_mu,
-             breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
+             mortality = .i$log_mu, weight = 1, overdispersion = 2,
+             breakdown = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
              settings  = basis)
 
   expect_equal(length(res), 3L)
@@ -280,9 +317,9 @@ test_that("an underflowing element does not take the rest of a batch with it", {
   sentinel <- with_log_mu(rep(-800, length(pensions)))
 
   b <- batch(.exp_data = sentinel, .settings = basis,
-             ordinary  = aev(mortality = -4),
-             underflow = aev(mortality = .i$log_mu),
-             also_fine = aev(mortality = -5))
+             ordinary  = aev(mortality = -4, weight = 1, overdispersion = 2),
+             underflow = aev(mortality = .i$log_mu, weight = 1, overdispersion = 2),
+             also_fine = aev(mortality = -5, weight = 1, overdispersion = 2))
 
   expect_named(b, c("ordinary", "underflow", "also_fine"))
   expect_true(all(vapply(b, is_aev, logical(1L))))

@@ -8,19 +8,13 @@
 \alias{print.logmu_settings}
 \title{Settings for an analysis}
 \usage{
-settings(
-  overdispersion,
-  time_scale = default_time_scale,
-  time_scale_override = NULL
-)
+settings(time_scale = default_time_scale, time_scale_override = NULL)
 
 is_settings(x)
 
 \method{print}{logmu_settings}(x, ...)
 }
 \arguments{
-\item{overdispersion}{A single positive number. Required.}
-
 \item{time_scale}{The coarsest integration interval allowed, as a
 \code{durationy} or a number of years. One of 1, 1/4, 1/12 or 1/60.}
 
@@ -39,29 +33,17 @@ forms and with the same four values. Give this or \code{time_scale}, not both.}
 \code{x}, invisibly.
 }
 \description{
-A \code{settings} object carries the choices an analysis needs that are not part
-of the question being asked: the overdispersion assumed, and the time scale
-the integration uses.
+A \code{settings} object carries the choice an analysis needs that is not part
+of the question being asked: the time scale the integration uses.
+
+The weight and the overdispersion are not settings. They decide what an
+analysis says, so every analysis takes them as arguments of its own, and
+neither has a default: see \code{\link[=aev]{aev()}}.
 
 Build one once and pass it wherever it is wanted. Analytic functions take it
 as a \code{settings} argument, and it is found among the arguments by its class,
 so it needs no name and no position.
 }
-\section{Overdispersion}{
-
-Overdispersion, written \eqn{\Omega}, is defined by
-\deqn{\mathrm{Var}(\mathrm{A}w - \mathrm{E}w) = \Omega\,\mathbb{E}\,\mathrm{E}w^2}
-so it is the factor by which the variance of experience exceeds what
-independent deaths under a deterministic mortality would give. It is
-\strong{required}, and has no default anywhere in \strong{logmu}. Failing to allow for
-it does not make results neutral -- it understates uncertainty by
-\eqn{\sqrt\Omega} and selects overfitted models, so there is no safe value to
-assume on a user's behalf.
-
-Values between 2 and 3 are usual for pensions longevity work, with higher
-values making model selection more resistant to overfitting.
-}
-
 \section{Time scale}{
 
 The time scale is the width of one numerical integration interval. It may be
@@ -94,19 +76,16 @@ Given directly to an analysis, either one replaces whichever of the two a
 }
 
 \examples{
-settings(overdispersion = 2)
+settings()
 
-settings(overdispersion = 2.5, time_scale = 1 / 12)
+settings(time_scale = 1 / 12)
 
 # A durationy says the same thing.
-settings(overdispersion = 2.5, time_scale = datey::durationy(1 / 12))
+settings(time_scale = datey::durationy(1 / 12))
 
-# Overdispersion is required.
-try(settings(time_scale = 1))
-
-# And the time scale must be one of the four.
-try(settings(overdispersion = 2, time_scale = 0.5))
+# The time scale must be one of the four.
+try(settings(time_scale = 0.5))
 
 # Exactly a year, whatever the objects in the run declare.
-settings(overdispersion = 2, time_scale_override = 1)
+settings(time_scale_override = 1)
 }

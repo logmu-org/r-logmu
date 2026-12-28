@@ -5,29 +5,29 @@
 # Copyright (c) Tim Gordon
 
 # ============================================================================
-# categorical -- the domain of a categorical_encoded vector
+# categorical -- the domain of a category_codes vector
 # ============================================================================
 #
 # THE NAMES MIRROR NAXP. There the bare name is the thing declared (`naxp`) and
 # the vector carries a suffix (`naxp_encoded`), so here the domain is a
-# `categorical` and the vector a `categorical_encoded`. `encode()` and
+# `category_domain` and the vector a `category_codes`. `encode()` and
 # `decode()` serve both kinds of domain.
 #
 # CODE 0 IS ALWAYS INVALID, as it is for a naxp. The categories proper are
 # codes 1..size. To treat unknowns as a category, a user declares one and maps
 # to it; nothing is a category by default.
 
-categorical_class <- "categorical"
+category_domain_class <- "category_domain"
 
 # Codes 0..size, and positions 1..size + 1 of a dense map, must all fit an R
 # integer.
-max_categorical_size <- .Machine$integer.max - 1L
+max_category_domain_size <- .Machine$integer.max - 1L
 
 #' Categorical domains
 #'
 #' @description
-#' A `categorical` is a domain: the fixed set of categories a
-#' [categorical_encoded][encode()] vector can hold, with their labels and, if
+#' A `category_domain` is a domain: the fixed set of categories a
+#' [category_codes][encode()] vector can hold, with their labels and, if
 #' it has one, their order. It is defined once and reused, so every dataset,
 #' map and platform gives the same text the same code.
 #'
@@ -57,24 +57,24 @@ max_categorical_size <- .Machine$integer.max - 1L
 #' @param name An optional name for the domain, read back by [name()].
 #' @param x An object.
 #' @returns
-#' `categorical()` returns a `categorical`.
+#' `category_domain()` returns a `category_domain`.
 #'
-#' `is_categorical()` returns a scalar `logical`.
+#' `is_category_domain()` returns a scalar `logical`.
 #' @examples
 #' # Socio-economic types 1 to 60. Code 0 is a postcode that maps to none.
-#' types <- categorical(60, name = "types")
+#' types <- category_domain(60, name = "types")
 #' types
 #'
-#' sex <- categorical(labels = c("female", "male"), name = "sex")
+#' sex <- category_domain(labels = c("female", "male"), name = "sex")
 #' encode(c("male", NA, "female"), sex)
 #'
 #' # Deprivation bands, ranked, with unknown as a category of its own.
-#' categorical(
+#' category_domain(
 #'   labels = c("low", "unknown", "mid", "high"),
 #'   sorted_codes = c(1, 3, 4, 2)
 #' )
 #' @export
-categorical <- function(
+category_domain <- function(
   size = NULL,
   labels = NULL,
   sorted_codes = NULL,
@@ -94,11 +94,11 @@ categorical <- function(
 
   if (is.null(size)) {
     if (is.null(labels)) {
-      stop("A `categorical` needs a `size` or `labels`.", call. = FALSE)
+      stop("A `category_domain` needs a `size` or `labels`.", call. = FALSE)
     }
     size <- length(labels)
   }
-  ensure_is_categorical_size(size)
+  ensure_is_category_domain_size(size)
   size <- as.integer(size)
   if (!is.null(labels) && length(labels) != size) {
     stop("`labels` must have one label per code, i.e. ", size, ".", call. = FALSE)
@@ -108,25 +108,25 @@ categorical <- function(
 
   if (!is.null(name)) ensure_is_valid_name(name)
 
-  new_categorical(size, labels, sorted_codes, name)
+  new_category_domain(size, labels, sorted_codes, name)
 }
 
-new_categorical <- function(size, labels, sorted_codes, name) {
+new_category_domain <- function(size, labels, sorted_codes, name) {
   structure(
     list(
       size = size,
       labels = labels,
       sorted_codes = sorted_codes
     ),
-    class = categorical_class,
+    class = category_domain_class,
     name = name
   )
 }
 
-ensure_is_categorical_size <- function(size) {
+ensure_is_category_domain_size <- function(size) {
   if (!is_single_pure_finite_numeric(size) || size != round(size) ||
-      size < 1 || size > max_categorical_size) {
-    stop("`size` must be a whole number from 1 to ", max_categorical_size, ".",
+      size < 1 || size > max_category_domain_size) {
+    stop("`size` must be a whole number from 1 to ", max_category_domain_size, ".",
          call. = FALSE)
   }
 }
@@ -143,18 +143,18 @@ checked_sorted_codes <- function(sorted_codes, size) {
   as.integer(sorted_codes)
 }
 
-#' @rdname categorical
+#' @rdname category_domain
 #' @export
-is_categorical <- function(x) inherits(x, categorical_class)
+is_category_domain <- function(x) inherits(x, category_domain_class)
 
-ensure_is_categorical <- function(x) {
-  if (!is_categorical(x)) {
+ensure_is_category_domain <- function(x) {
+  if (!is_category_domain(x)) {
     arg_name <- deparse(substitute(x))
-    stop("The argument `", arg_name, "` must be a `categorical`.", call. = FALSE)
+    stop("The argument `", arg_name, "` must be a `category_domain`.", call. = FALSE)
   }
 }
 
-is_ordered_domain <- function(domain) is_categorical(domain) && !is.null(domain$sorted_codes)
+is_ordered_domain <- function(domain) is_category_domain(domain) && !is.null(domain$sorted_codes)
 
 # The rank of each code in an ordered domain, indexed by code + 1. Code 0 is
 # invalid and ranks below every category, as it does in naxp's `xtfrm()`.
@@ -194,7 +194,7 @@ unlabelled_codes <- function(text, size) {
 
 # The code of each string in `text`, with NA as code 0. Text that names no
 # category is an error: a mistyped category must not quietly become invalid.
-category_codes <- function(domain, text) {
+codes_from_text <- function(domain, text) {
   codes <- if (is.null(domain$labels)) {
     unlabelled_codes(text, domain$size)
   } else {
@@ -213,7 +213,7 @@ category_codes <- function(domain, text) {
 
 # The text of every category, in the domain's order where it has one and in
 # code order otherwise.
-categorical_category_labels <- function(domain) {
+category_domain_category_labels <- function(domain) {
   codes <- if (is_ordered_domain(domain)) domain$sorted_codes else seq_len(domain$size)
   category_text(domain, codes)
 }
@@ -238,9 +238,9 @@ domain_label <- function(domain) {
 
 #' @export
 #' @noRd
-print.categorical <- function(x, ...) {
+print.category_domain <- function(x, ...) {
   cat(sprintf(
-    "<categorical%s> %d %s, %s\n",
+    "<category_domain%s> %d %s, %s\n",
     if (is.null(name(x))) "" else paste0(": ", display_text(name(x))),
     x$size,
     if (x$size == 1L) "category" else "categories",
@@ -261,12 +261,12 @@ print.categorical <- function(x, ...) {
 
 #' @export
 #' @noRd
-`$<-.categorical` <- function(x, name, value) stop_table_immutable("categorical")
+`$<-.category_domain` <- function(x, name, value) stop_table_immutable("category_domain")
 
 #' @export
 #' @noRd
-`[[<-.categorical` <- function(x, i, value) stop_table_immutable("categorical")
+`[[<-.category_domain` <- function(x, i, value) stop_table_immutable("category_domain")
 
 #' @export
 #' @noRd
-`[<-.categorical` <- function(x, i, value) stop_table_immutable("categorical")
+`[<-.category_domain` <- function(x, i, value) stop_table_immutable("category_domain")

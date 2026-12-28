@@ -8,7 +8,7 @@
 # compare_models -- ranking candidate models on penalised log-likelihood
 # ============================================================================
 #
-# THERE IS NO NEW STATISTIC HERE. `fit()` already returns
+# THERE IS NO NEW STATISTIC HERE. `fit_model()` already returns
 # `L_P`, which is `L(beta_hat) - p` with
 # `p = Z^-1 tr(J I^-1)`, and that IS the selection criterion -- the AIC without
 # the factor of -2. What this function adds is the machinery that makes several
@@ -21,11 +21,11 @@
 #     before the loop, and what reaches the engine is a number.
 #   * ONE dataset, include, weight and overdispersion, because they are
 #     arguments of this call rather than of a `model`. A `model` deliberately
-#     holds nothing but `ref_mortality` and `covariates`, which is what makes
+#     holds nothing but `ref_mortality` and `variables`, which is what makes
 #     candidates comparable by construction rather than by a rule in the
 #     documentation.
 #
-# A FAILING CANDIDATE LANDS ON THE CANDIDATE, NOT THE COMPARISON. `fit()` raises,
+# A FAILING CANDIDATE LANDS ON THE CANDIDATE, NOT THE COMPARISON. `fit_model()` raises,
 # because a fit returns a fit or it fails; here one non-converging candidate out
 # of fifty must not destroy the other forty-nine. So the row carries the status
 # and `NA`, the diagnosis is kept in `failures`, and the rest still rank.
@@ -62,7 +62,7 @@ comparison_class <- "model_comparison"
 #'
 #' # Reading the shortfall
 #'
-#' Where the weight is absent or is an indicator, \eqn{w^2 = w} makes \eqn{p}
+#' Where the weight is 1 or is an indicator, \eqn{w^2 = w} makes \eqn{p}
 #' exactly `k`, \eqn{L_{\mathrm{P}}} exactly \eqn{-}AIC\eqn{/2}, and a shortfall
 #' of 1 one parameter's worth -- which is the usual threshold for a difference
 #' that matters. For an *ad hoc* weight the penalty is no longer a count and the
@@ -79,19 +79,21 @@ comparison_class <- "model_comparison"
 #' @param models A list of [model()]s, ideally named. Names appear in the
 #'   ranking and index `fits`. A candidate the list does not name takes its
 #'   model's own `name`, and one with neither is labelled by position.
+#' @param weight A pronoun expression for the weight \eqn{w}, or a `variable`.
+#'   Required. Give `weight = 1` for lives. Weights must not be negative.
+#' @param overdispersion The overdispersion \eqn{\Omega}: a single positive
+#'   number, or the result of [measure_overdispersion()]. Required. See
+#'   [aev()].
 #' @param include An `include` restricting the population, or `NULL` for all of
 #'   it.
-#' @param weight A pronoun expression for the weight \eqn{w}, or `NULL` for
-#'   lives. Weights must not be negative.
 #' @param val_relevance,val_distance A pronoun expression for the second
 #'   weighting factor, in either spelling. At most one may be given.
 #' @param test_mortality The mortality on which the \eqn{Z} scale is measured,
-#'   once, for every candidate. See [fit()].
+#'   once, for every candidate. See [fit_model()].
 #' @param Z The \eqn{Z} scale as a single positive number, given instead
 #'   of a `test_mortality` rather than as well as one.
-#' @param settings A [settings()] object carrying `overdispersion` and
-#'   `time_scale` or `time_scale_override`.
-#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param settings A [settings()] object carrying `time_scale` or
+#'   `time_scale_override`.
 #' @param time_scale,time_scale_override The integration interval: `time_scale`
 #'   is the coarsest allowed, and is refined to the scale the run needs, while
 #'   `time_scale_override` is the interval itself. Give one or the other. Given
@@ -131,7 +133,7 @@ comparison_class <- "model_comparison"
 #' `best_fit()` returns the `fit` of the highest-ranked candidate.
 #'
 #' `summary()` returns a `summary.model_comparison`: the shifted `table` as
-#' printed, the header's numbers, and in `fits` the [summary()][fit] of every
+#' printed, the header's numbers, and in `fits` the [summary()][fit_model] of every
 #' converged candidate, best first. Printing it shows the ranking and then each
 #' candidate's coefficient table and correlation matrix.
 #' @examples
@@ -148,14 +150,14 @@ comparison_class <- "model_comparison"
 #' )
 #'
 #' # One death of each sex, so the split is identifiable.
-#' reference <- gompertz_mortality()
+#' reference <- mortality_gompertz()
 #' comparison <- compare_models(
 #'   data,
 #'   models = list(
-#'     level = model(reference, covariates(level = 1)),
-#'     sex   = model(reference, covariates(male = .i$male, female = !.i$male))
+#'     level = model(reference, variables(level = 1)),
+#'     sex   = model(reference, variables(male = .i$male, female = !.i$male))
 #'   ),
-#'   settings = settings(overdispersion = 1)
+#'   weight = 1, overdispersion = 1
 #' )
 #' comparison
 #' coef(best_fit(comparison))
@@ -166,14 +168,14 @@ NULL
 #' @export
 compare_models <- function(exp_data,
                            models,
+                           weight,
+                           overdispersion,
                            include = NULL,
-                           weight = NULL,
                            val_relevance = NULL,
                            val_distance = NULL,
-                           test_mortality = default_mortality(),
+                           test_mortality = mortality_default(),
                            Z = NULL,
                            settings = NULL,
-                           overdispersion = NULL,
                            time_scale = NULL,
                            time_scale_override = NULL,
                            L_tolerance = default_L_tolerance,
@@ -185,14 +187,13 @@ compare_models <- function(exp_data,
   ensure_is_exp_data(exp_data)
   if (missing(models)) stop("`models` is required.", call. = FALSE)
   labels <- comparison_labels(models)
+  ensure_weight_and_overdispersion(missing(weight), missing(overdispersion))
 
   resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
-  # CAPTURED FROM THE CALLER'S FRAME, exactly as `fit()` does it and for the same
-  # reason: `substitute()` on an unsupplied argument yields its default, so a
-  # value test cannot tell `weight = NULL` from no weight.
+  # CAPTURED FROM THE CALLER'S FRAME, exactly as `fit_model()` does it.
   caller <- parent.frame()
-  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  weight_ast <- required_weight_ast(substitute(weight), caller)
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
   test <- fit_test_mortality(substitute(test_mortality), missing(test_mortality), Z, caller)
@@ -229,18 +230,18 @@ comparison_plan <- function(models, labels, include, include_expr, weight_ast,
     specs = fit_population_specs(test$ast, weight_ast, include),
 
     # ONE Z, FOR EVERY CANDIDATE. This is the whole mechanical reason this
-    # function exists rather than a loop over `fit()` in user code, and the same
+    # function exists rather than a loop over `fit_model()` in user code, and the same
     # pass is where the header's population numbers come from.
     #
     # EVERY CANDIDATE STARTS AT `beta = 0`, AND THERE IS NO `start` ARGUMENT
-    # HERE. `fit()` has one; a comparison deliberately does not. Newton-Raphson
+    # HERE. `fit_model()` has one; a comparison deliberately does not. Newton-Raphson
     # with relaxation converges fast enough from the reference mortality that
     # the starting point does not matter in practice, and a per-candidate
     # `start` can only be a list, because candidates differ in how many terms
     # they have -- which then wants naming, and a named list read positionally
     # would produce a slower fit rather than an error. If a candidate ever does
     # need help, the user's move is to translate `log mu^ref` by a weighted sum
-    # of the covariates so that `beta = 0` is where the data already is.
+    # of the variables so that `beta = 0` is where the data already is.
     #
     # THE CANDIDATES ARE FITTED TOGETHER, sharing every walk of the data, by
     # `run_plans()`. `unname()` so the runs carry no names into the table's
@@ -275,7 +276,7 @@ comparison_labels <- function(models) {
   # one.
   if (is_model(models)) {
     stop("`models` must be a list of `model` objects; one `model` was given. ",
-         "Use `fit()` for a single model, or `list()` to compare it with others.",
+         "Use `fit_model()` for a single model, or `list()` to compare it with others.",
          call. = FALSE)
   }
   if (!is.list(models)) {
@@ -358,7 +359,9 @@ new_comparison <- function(runs, models, labels, Z, overdispersion, L_tolerance,
   }
 
   log_likelihood <- from_run("log_likelihood")
-  penalty <- from_run("penalty")
+  # WITH WHAT EACH MODEL CARRIES, exactly as `new_fit()` adds it, so the table
+  # and the fits agree.
+  penalty <- from_run("penalty") + vapply(models, additional_penalty, numeric(1L))
   penalised <- log_likelihood - penalty
 
   # RAW, UNSHIFTED VALUES. `print()` deducts the maximum `L_P` from the two
@@ -369,7 +372,7 @@ new_comparison <- function(runs, models, labels, Z, overdispersion, L_tolerance,
     L_P = penalised,
     L = log_likelihood,
     p = penalty,
-    k = unname(vapply(models, function(model) length(model$covariates), integer(1L))),
+    k = unname(vapply(models, function(model) length(model$variables), integer(1L))),
     status = vapply(runs, function(run) run$status, character(1L)),
     row.names = labels,
     stringsAsFactors = FALSE
@@ -449,7 +452,7 @@ best_fit <- function(x) {
   best
 }
 
-# NO `logLik()` OR `AIC()` HERE EITHER, for the reason `fit()` gives: base R's
+# NO `logLik()` OR `AIC()` HERE EITHER, for the reason `fit_model()` gives: base R's
 # `AIC()` penalises by the parameter count, and `p` equals that only where the
 # weight is an indicator.
 
@@ -524,7 +527,7 @@ cat_comparison_ranking <- function(x) {
   cat("\n")
   print(comparison_formatted_table(x$table))
 
-  # THE DIAGNOSIS IS SHOWN, NOT JUST THE STATUS. `fit()` puts real effort into
+  # THE DIAGNOSIS IS SHOWN, NOT JUST THE STATUS. `fit_model()` puts real effort into
   # saying what went wrong and what to do about it, and a comparison that
   # reported only `not_identifiable` would throw all of it away.
   for (label in names(x$failures)) {

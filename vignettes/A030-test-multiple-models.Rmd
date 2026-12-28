@@ -21,7 +21,7 @@ knitr::opts_chunk$set(
 library(logmu)
 ```
 
-`fit()` calibrates one model. It cannot tell you whether that model was worth
+`fit_model()` calibrates one model. It cannot tell you whether that model was worth
 having, because a model with more parameters always fits the data it was
 calibrated on better than a model with fewer. `compare_models()` fits several
 candidates and ranks them on penalised log-likelihood, which is Akaike's
@@ -30,7 +30,7 @@ information criterion with the clutter removed. The reasoning behind it is in
 
 ## A portfolio to work on
 
-There is no data in the package, so here is some, drawn by `simulate()` from a
+There is no data in the package, so here is some, drawn by `simulate_exp_data()` from a
 mortality we will pretend not to know. The truth the candidates have to find is
 a level, an age slope steeper than the reference's, and a loading on males; how
 to build such a portfolio is in [Fit a model](A020-fit-a-model.html).
@@ -47,20 +47,20 @@ population <- data.frame(
 
 truth <- mortality(
   if (.i$male) {
-    gompertz_mortality(log_mu_0 = -3.5, slope_x = 0.12, slope_t = 0)
+    mortality_gompertz(log_mu_0 = -3.5, slope_x = 0.12, slope_t = 0)
   } else {
-    gompertz_mortality(log_mu_0 = -3.9, slope_x = 0.12, slope_t = 0)
+    mortality_gompertz(log_mu_0 = -3.9, slope_x = 0.12, slope_t = 0)
   }
 )
 
-portfolio <- simulate(truth, lives = population,
+portfolio <- simulate_exp_data(truth, lives = population,
                       exp_start = datey::datey(2015), exp_end = datey::datey(2020))
 sum(portfolio$E2R_died)
 ```
 
 ## Four candidates
 
-Every candidate is a `model()`: a reference mortality, plus the covariates whose
+Every candidate is a `model()`: a reference mortality, plus the variables whose
 coefficients are to be estimated. A `model` holds nothing else. The data, the
 population, the weight and the overdispersion are arguments of the comparison,
 not properties of a candidate, and that is what makes candidates comparable
@@ -70,27 +70,26 @@ The reference here is a Gompertz curve with its time trend switched off, so
 anything the candidates find is theirs.
 
 ```{r candidates}
-reference <- gompertz_mortality(slope_t = 0)
+reference <- mortality_gompertz(slope_t = 0)
 
 candidates <- list(
-  level    = model(reference, covariates(level = 1)),
-  sex      = model(reference, covariates(male = .i$male, female = !.i$male)),
-  age      = model(reference, covariates(level = 1, age = .x - 75)),
-  sex_age  = model(reference, covariates(male = .i$male, female = !.i$male,
+  level    = model(reference, variables(level = 1)),
+  sex      = model(reference, variables(male = .i$male, female = !.i$male)),
+  age      = model(reference, variables(level = 1, age = .x - 75)),
+  sex_age  = model(reference, variables(male = .i$male, female = !.i$male,
                                          age = .x - 75))
 )
 ```
 
 The `sex` and `sex_age` candidates split the population into two indicators
-that cannot both be one. Saying so with `disjoint()` instead of `covariates()`
+that cannot both be one. Saying so with `variables(.disjoint = TRUE)` instead of `variables()`
 lets the engine leave the off-diagonal integrals out altogether, which is worth
 having once there are more than a handful of groups.
 
 ## The comparison
 
 ```{r compare}
-comparison <- compare_models(portfolio, candidates,
-                             overdispersion = 1)
+comparison <- compare_models(portfolio, candidates, weight = 1, overdispersion = 1)
 comparison
 ```
 
@@ -106,7 +105,7 @@ numbers.
 Note the `p` column against the `k` beside it: the penalty is exactly the
 parameter count. That is not a coincidence and it is not hard-wired -- the
 penalty is
-$p = Z^{-1}\operatorname{tr}(\mathbf{J}\mathbf{I}^{-1})$, and with no weight
+$p = Z^{-1}\operatorname{tr}(\mathbf{J}\mathbf{I}^{-1})$, and with a weight of 1
 $w^2 = w$ makes it collapse to $\dim(\beta)$. So here, and only here,
 $L_\text{P}$ is exactly $-\text{AIC}/2$ and a shortfall of 1 is one parameter's
 worth. Anything under about 1 is not worth acting on.
@@ -134,7 +133,7 @@ Weight the log-likelihood by pension and the ranking still works, but two things
 change.
 
 First, $Z$ is no longer 1, so it has to be measured. It is measured on
-`test_mortality`, which defaults to `default_mortality()`, and it has to be the
+`test_mortality`, which defaults to `mortality_default()`, and it has to be the
 same for every candidate or the penalised log-likelihoods are on different
 scales and the comparison means nothing. `compare_models()` measures it a single
 time and hands the same value to every candidate, whatever the reference
@@ -181,7 +180,7 @@ parameters cost untouched.
 
 ```{r overdispersion}
 behind <- function(omega) {
-  table <- compare_models(portfolio, candidates, overdispersion = omega)$table
+  table <- compare_models(portfolio, candidates, weight = 1, overdispersion = omega)$table
   max(table$L_P) - table["level", "L_P"]
 }
 
@@ -196,18 +195,18 @@ rather than a default.
 
 ## When a candidate cannot be fitted
 
-`fit()` raises rather than return a number nobody should use. A comparison
+`fit_model()` raises rather than return a number nobody should use. A comparison
 cannot afford to: one hopeless candidate out of fifty must not take the other
 forty-nine with it. So a candidate that fails is reported in place -- its row
-carries the status and `NA`, it sorts last, and the diagnosis `fit()` would have
+carries the status and `NA`, it sorts last, and the diagnosis `fit_model()` would have
 raised is kept.
 
 ```{r failure}
 broken <- c(candidates,
             list(collinear = model(reference,
-                                   covariates(level = 1, again = 1))))
+                                   variables(level = 1, again = 1))))
 
-comparison <- compare_models(portfolio, broken, overdispersion = 1)
+comparison <- compare_models(portfolio, broken, weight = 1, overdispersion = 1)
 comparison$failures[["collinear"]]
 ```
 

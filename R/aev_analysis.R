@@ -4,13 +4,15 @@
 #
 # Copyright (c) Tim Gordon
 
-# Resolve the two calculation choices from whichever of the three places they
-# were given: the call itself, a `settings` object, or the default.
+# Resolve the overdispersion and the integration step.
 #
-# THE CALL WINS, so a single analysis can disagree with the settings it was
-# otherwise handed. `overdispersion` has NO default at any level -- if neither
-# the call nor a `settings` supplies it, that is an error rather than an
-# assumption. See `settings()` for why.
+# `overdispersion` HAS NO DEFAULT AT ANY LEVEL and is not carried by a
+# `settings` object: the caller states it for every analysis, and
+# `ensure_weight_and_overdispersion()` has already refused a call without it.
+#
+# THE STEP COMES FROM THE CALL FIRST, so a single analysis can disagree with
+# the settings it was otherwise handed, then from a `settings`, then the
+# default.
 #
 # THE STEP COMES BACK AS THE USER'S CHOICE, NOT YET THE RUN'S. It is
 # `time_scale_clicks` and whether that is exact; `refine_step()` then turns it
@@ -19,11 +21,7 @@ resolve_settings <- function(settings, overdispersion, time_scale,
                              time_scale_override = NULL) {
   if (!is.null(settings)) ensure_is_settings(settings)
 
-  overdispersion <- overdispersion %||% settings$overdispersion
-  if (is.null(overdispersion)) {
-    stop("`overdispersion` is required. Give it directly, or pass a `settings` ",
-         "object that carries it.", call. = FALSE)
-  }
+  if (is.null(overdispersion)) stop(overdispersion_required_message(), call. = FALSE)
 
   step <- resolve_step(
     settings, time_scale, time_scale_override,
@@ -34,10 +32,44 @@ resolve_settings <- function(settings, overdispersion, time_scale,
        time_scale_exact = step$exact)
 }
 
+# WEIGHT AND OVERDISPERSION ARE STATED, NEVER ASSUMED (ruled 2026-12-21). Both
+# decide what an analysis says, and a default for either is a choice made on the
+# user's behalf that is easy to overlook. Lives is written `weight = 1`.
+weight_required_message <- function() {
+  "`weight` is required and has no default. Give `weight = 1` for lives."
+}
+
+overdispersion_required_message <- function() {
+  paste0("`overdispersion` is required and has no default. ",
+         "Values between 2 and 3 are usual for pensions longevity work.")
+}
+
+ensure_weight_and_overdispersion <- function(weight_absent, overdispersion_absent) {
+  if (weight_absent) stop(weight_required_message(), call. = FALSE)
+  if (overdispersion_absent) stop(overdispersion_required_message(), call. = FALSE)
+}
+
+# The weight as the engine wants it: an AST, or `NULL` for lives.
+#
+# `weight = 1` IS LIVES, and reaches the engine as no weight at all. That is a
+# statement about the syntax and not a numerical shortcut: the engine takes
+# `V = Omega E` for an absent weight, and the printed label says 'lives'.
+# `weight = NULL` is refused, since it reads as 'not given'.
+required_weight_ast <- function(expr, caller) {
+  if (is.null(expr)) stop(weight_required_message(), call. = FALSE)
+  ast <- it_capture(expr, caller)
+  if (is_lives_weight(ast)) NULL else ast
+}
+
+is_lives_weight <- function(ast) {
+  identical(ast$kind, "lit") && is_pure_numeric(ast$value) &&
+    length(ast$value) == 1L && identical(as.double(ast$value), 1)
+}
+
 # The columns as the engine wants them: a plain named list, with the data.frame
 # machinery (row names and the class) left behind.
 #
-# TEXT CROSSES ONLY ENCODED (ruled 2026-11-18). A `categorical_encoded` or
+# TEXT CROSSES ONLY ENCODED (ruled 2026-11-18). A `category_codes` or
 # `naxp_encoded` column carries its domain, and the engine compares its codes.
 # A character or factor column crosses as it is: the engine leaves it unread,
 # and refuses an expression that refers to it, saying to encode it. That keeps
@@ -80,10 +112,27 @@ aev_element_include <- function(population, element) {
 #' disjoint and need not cover everybody: examining A/E on intersecting subsets
 #' is legitimate, and a record outside every element is simply absent.
 #'
-#' @section Overdispersion:
-#' `overdispersion` is required, either directly or through `settings`. It
-#' scales `V`, and so scales every confidence interval and residual read from
-#' the result. There is no default: see [settings()].
+#' @section Weight and overdispersion:
+#' `weight` and `overdispersion` are both **required**, here and in every other
+#' analysis in **logmu**, and neither has a default. Together they decide what
+#' an analysis says, so they are stated each time and sit side by side.
+#'
+#' The weight \eqn{w} may be any non-negative quantity of the individual. A
+#' count of lives is `weight = 1`. A benefit amount is one other choice among
+#' many.
+#'
+#' Overdispersion, written \eqn{\Omega}, is defined by
+#' \deqn{\mathrm{Var}(\mathrm{A}w - \mathrm{E}w) = \Omega\,\mathbb{E}\,\mathrm{E}w^2}
+#' so it is the factor by which the variance of experience exceeds what
+#' independent deaths under a deterministic mortality would give. It scales
+#' `V`, and so scales every confidence interval and residual read from the
+#' result. Failing to allow for it does not make results neutral -- it
+#' understates uncertainty by \eqn{\sqrt\Omega} and selects overfitted models,
+#' so there is no safe value to assume on a user's behalf.
+#'
+#' Values between 2 and 3 are usual for pensions longevity work, with higher
+#' values making model selection more resistant to overfitting. The result of
+#' [measure_overdispersion()] may be given as it is, and its estimate is used.
 #'
 #' @section Relevance and distance:
 #' A second weighting factor \eqn{s} says how much a record should count at all,
@@ -146,9 +195,12 @@ aev_element_include <- function(population, element) {
 #'
 #' @param exp_data The experience data.
 #' @param mortality A pronoun expression for \eqn{\log\mu}, or a `mortality`.
-#' @param include An `include` naming the population. `NULL` means everybody.
 #' @param weight A pronoun expression for the weight \eqn{w}, or a `variable`.
-#'   `NULL` means a weight of 1, i.e. a count of lives.
+#'   Required. Give `weight = 1` for a count of lives.
+#' @param overdispersion The overdispersion \eqn{\Omega}: a single positive
+#'   number, or the result of [measure_overdispersion()]. Required. See *Weight
+#'   and overdispersion*.
+#' @param include An `include` naming the population. `NULL` means everybody.
 #' @param val_relevance,val_distance Two spellings of the second weighting
 #'   factor \eqn{s}, related by \eqn{d = -\log s}. Give one or the other. A
 #'   relevance belongs in \eqn{[0, 1]} and a distance must not be negative; see
@@ -156,9 +208,8 @@ aev_element_include <- function(population, element) {
 #'   on a relevance*.
 #' @param breakdown An `include` or [includes()] dividing the population into
 #'   groups. `NULL` gives a single ungrouped result.
-#' @param settings A [settings()] object supplying `overdispersion` and
-#'   `time_scale` or `time_scale_override`.
-#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param settings A [settings()] object supplying `time_scale` or
+#'   `time_scale_override`.
 #' @param time_scale,time_scale_override The integration interval: `time_scale`
 #'   is the coarsest allowed, and is refined to the scale `mortality` and the
 #'   weights declare, while `time_scale_override` is the interval itself. Give
@@ -181,26 +232,28 @@ aev_element_include <- function(population, element) {
 #'   exp_end   = datey::datey(2020)
 #' )
 #'
-#' basis <- settings(overdispersion = 2)
-#'
-#' aev(data, mortality = mortality_const(log_mu = -4), settings = basis)
+#' # By lives.
+#' aev(data, mortality = mortality_const(log_mu = -4), weight = 1, overdispersion = 2)
 #'
 #' # Weighted by pension, broken down by amount.
 #' aev(data,
-#'     mortality = mortality_const(log_mu = -4),
-#'     weight    = .i$pension,
-#'     breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
-#'     settings  = basis)
+#'     mortality      = mortality_const(log_mu = -4),
+#'     weight         = .i$pension,
+#'     overdispersion = 2,
+#'     breakdown      = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)))
+#'
+#' # Both are required.
+#' try(aev(data, mortality = mortality_const(log_mu = -4)))
 #' @export
 aev <- function(exp_data,
                 mortality,
+                weight,
+                overdispersion,
                 include = NULL,
-                weight = NULL,
                 val_relevance = NULL,
                 val_distance = NULL,
                 breakdown = NULL,
                 settings = NULL,
-                overdispersion = NULL,
                 time_scale = NULL,
                 time_scale_override = NULL,
                 threads = cpp_veil_default_threads()) {
@@ -210,17 +263,15 @@ aev <- function(exp_data,
   if (missing(mortality)) {
     stop("`mortality` is required.", call. = FALSE)
   }
+  ensure_weight_and_overdispersion(missing(weight), missing(overdispersion))
 
   resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
-  # CAPTURED FROM THE CALLER'S FRAME, both of them, because these are pronoun
-  # expressions rather than values. `missing()` rather than testing the value:
-  # `substitute(weight)` on an unsupplied argument yields its default, so a
-  # value test could not tell `weight = NULL` from no weight at all -- and both
-  # mean the same thing here, which is why they are treated together.
+  # CAPTURED FROM THE CALLER'S FRAME, all of them, because these are pronoun
+  # expressions rather than values.
   caller <- parent.frame()
   mortality_ast <- it_capture(substitute(mortality), caller)
-  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  weight_ast <- required_weight_ast(substitute(weight), caller)
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
 
@@ -242,8 +293,8 @@ aev <- function(exp_data,
 
 # An optional pronoun argument, captured in the caller's frame. `missing()`
 # rather than a value test, because `substitute()` on an unsupplied argument
-# yields its default, so a value test could not tell `weight = NULL` from no
-# weight at all -- and both mean the same thing here.
+# yields its default, so a value test could not tell `val_relevance = NULL`
+# from none at all -- and both mean the same thing here.
 aev_optional_ast <- function(expr, absent, caller) {
   if (absent || is.null(expr)) NULL else it_capture(expr, caller)
 }

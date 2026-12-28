@@ -32,7 +32,7 @@ object has none.
 }
 \description{
 Many \strong{logmu} objects can carry a name of their own: a \code{mortality}, a
-\code{\link[=model]{model()}}, an \link{include} or \link{indicator} and each term of a \code{\link[=covariates]{covariates()}}.
+\code{\link[=model]{model()}}, an \link{include} or \link{indicator} and each term of a \code{\link[=variables]{variables()}}.
 \code{name()} reads it and \verb{name<-} sets or, with \code{NULL}, clears it. Where an
 object has one, the name is what \strong{logmu} prints for it, so a reference
 mortality shows as \code{S4PMA} rather than as \verb{<mortality_table>}, and a model
@@ -55,11 +55,11 @@ names it makes for itself, and they follow the rule too.
 base <- mortality_const(log_mu = -4, name = "flat")
 name(base)
 
-m <- model(ref_mortality = base, covariates = covariates(level = 1))
+m <- model(ref_mortality = base, variables = variables(level = 1))
 name(m) <- "one level"
 m
 
-std <- ages(65, 95, by = 15)
+std <- by_age(65, 95, width = 15)
 name(std[[1]])
 group_name(std[[1]])
 }

@@ -10,7 +10,7 @@
 
 cols <- list(
   birth  = datey::datey(1960),
-  sex    = encode("male", categorical(labels = c("female", "male"))),
+  sex    = encode("male", category_domain(labels = c("female", "male"))),
   salary = 30000,
   smoker = TRUE
 )
@@ -50,7 +50,7 @@ test_that("an unordered category can be compared for equality but not ordered", 
 
   # Two category fields, so it is not the literal that is being refused. Being in different domains,
   # they do not compare for equality either.
-  two <- c(cols, list(scheme = encode("A", categorical(labels = c("A", "B")))))
+  two <- c(cols, list(scheme = encode("A", category_domain(labels = c("A", "B")))))
   expect_error(cpp_veil_prepare(it_ast(~ .i$sex < .i$scheme), two), "cannot order")
   expect_error(cpp_veil_prepare(it_ast(~ .i$sex == .i$scheme), two), "different domains")
 })
@@ -65,7 +65,7 @@ test_that("a mortality table's vector_log_mu is a double vector", {
 })
 
 test_that("an include is a datey_interval", {
-  expect_equal(root_type(cpp_veil_prepare(it_obj(age(65, 95)), cols)), "datey_interval")
+  expect_equal(root_type(cpp_veil_prepare(it_obj(include_age(65, 95)), cols)), "datey_interval")
 })
 
 test_that("datey plus datey is rejected", {

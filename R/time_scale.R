@@ -32,7 +32,7 @@
 #' |Anything that does not depend on time|1 year|
 #'
 #' The pronoun `.t` on its own declares 1 year. A [model()] declares the finest
-#' scale of its reference mortality and its covariates.
+#' scale of its reference mortality and its variables.
 #'
 #' **logmu** assumes that data on a grid is smooth at the scale of that grid.
 #' The declared scale says where the data sits, not how smooth it is. A
@@ -92,7 +92,7 @@ time_scale.logmu_function <- function(x) {
 #' @rdname time_scale
 #' @usage NULL
 #' @export
-time_scale.covariates <- function(x) {
+time_scale.variables <- function(x) {
   durationy_from_clicks(required_time_scale_clicks(
     lapply(unclass(x), function(term) term$ast)))
 }
@@ -101,7 +101,7 @@ time_scale.covariates <- function(x) {
 #' @usage NULL
 #' @export
 time_scale.model <- function(x) {
-  durationy_from_clicks(required_time_scale_clicks(x$ref_mortality, x$covariates))
+  durationy_from_clicks(required_time_scale_clicks(x$ref_mortality, x$variables))
 }
 
 #' @rdname time_scale

@@ -30,7 +30,7 @@ date. The rates can be \eqn{q_x}, \eqn{\mu_x} or \eqn{\log\mu_x}, and must
 be provided as a vector in one (and only one) of \code{q}, \code{mu} or \code{log_mu}.
 
 A base table is not a \code{mortality} by itself. Add a projection to it,
-e.g. \code{base + projection} (see \code{\link[=q_projection_table]{q_projection_table()}}), or turn it into a
+e.g. \code{base + projection} (see \code{\link[=projection_table_q]{projection_table_q()}}), or turn it into a
 mortality that does not vary with time using \code{\link[=mortality_table]{mortality_table()}}.
 
 Everything about ages, terminal age and \eqn{q} rates is as for

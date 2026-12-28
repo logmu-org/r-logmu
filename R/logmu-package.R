@@ -14,7 +14,7 @@
 #' The **logmu** package provides
 #' high-performance actuarial mortality experience analysis and
 #' model fitting, built on a flexible mortality framework incorporating
-#' time-based covariates and arbitrary proportional hazards models and
+#' time-based variables and arbitrary proportional hazards models and
 #' with particular support for postcode-based socio-economic mortality
 #' models.
 #'

@@ -30,15 +30,15 @@ flat <- mortality_const(log_mu = -4)
 parts <- function(x) c(x$A, x$E, x$V)
 
 test_that("relevance scales A, E and V alike", {
-  plain <- aev(data, mortality = flat, overdispersion = 1)
-  half  <- aev(data, mortality = flat, overdispersion = 1, val_relevance = 0.5)
+  plain <- aev(data, mortality = flat, weight = 1, overdispersion = 1)
+  half  <- aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 0.5)
 
   expect_equal(parts(half), parts(plain) / 2)
 })
 
 test_that("a distance is the same quantity written the other way round", {
-  by_relevance <- aev(data, mortality = flat, overdispersion = 1, val_relevance = 0.5)
-  by_distance  <- aev(data, mortality = flat, overdispersion = 1, val_distance = log(2))
+  by_relevance <- aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 0.5)
+  by_distance  <- aev(data, mortality = flat, weight = 1, overdispersion = 1, val_distance = log(2))
 
   expect_equal(parts(by_distance), parts(by_relevance))
 })
@@ -84,7 +84,7 @@ test_that("a distance may vary with time, and A takes its value at the death", {
   # The only death is at 2018, so its contribution to A is exp(-d) evaluated
   # there -- which is what pins that the factor reaches `died_value` rather than
   # being applied to the integral alone.
-  decaying <- aev(data, mortality = flat, overdispersion = 1,
+  decaying <- aev(data, mortality = flat, weight = 1, overdispersion = 1,
                   val_distance = (2020 - .t) / 10)
 
   expect_equal(decaying$A, exp(-0.2))
@@ -93,15 +93,15 @@ test_that("a distance may vary with time, and A takes its value at the death", {
   # would hold for the wrong reason.
   expect_false(isTRUE(all.equal(
     decaying$E,
-    aev(data, mortality = flat, overdispersion = 1, val_distance = 0.2)$E
+    aev(data, mortality = flat, weight = 1, overdispersion = 1, val_distance = 0.2)$E
   )))
 })
 
 test_that("relevance reaches every element of a breakdown", {
-  plain <- aev(data, mortality = flat, overdispersion = 1,
-               breakdown = bands(.i$pension, thresholds = 10000))
-  half  <- aev(data, mortality = flat, overdispersion = 1, val_relevance = 0.5,
-               breakdown = bands(.i$pension, thresholds = 10000))
+  plain <- aev(data, mortality = flat, weight = 1, overdispersion = 1,
+               breakdown = by_value(.i$pension, -Inf, Inf, thresholds = 10000))
+  half  <- aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 0.5,
+               breakdown = by_value(.i$pension, -Inf, Inf, thresholds = 10000))
 
   expect_equal(half$E, plain$E / 2)
   expect_equal(half$V, plain$V / 2)
@@ -109,7 +109,7 @@ test_that("relevance reaches every element of a breakdown", {
 
 test_that("the two spellings are one quantity, so only one may be given", {
   expect_error(
-    aev(data, mortality = flat, overdispersion = 1, val_relevance = 0.5, val_distance = 1),
+    aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 0.5, val_distance = 1),
     "not both"
   )
 })
@@ -117,26 +117,26 @@ test_that("the two spellings are one quantity, so only one may be given", {
 # ---- the bound, checked analytically ---------------------------------------
 
 test_that("a relevance certainly outside [0, 1] is refused before any record is read", {
-  expect_error(aev(data, mortality = flat, overdispersion = 1, val_relevance = 2),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 2),
                "always above 1")
-  expect_error(aev(data, mortality = flat, overdispersion = 1, val_relevance = -0.5),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = -0.5),
                "always below 0")
 
   # Said in the spelling the user wrote: a negative distance is a relevance
   # above one, but they did not write a relevance.
-  expect_error(aev(data, mortality = flat, overdispersion = 1, val_distance = -1),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1, val_distance = -1),
                "`val_distance` cannot be negative")
 })
 
 test_that("the bound is checked against the column's scanned range, not just literals", {
   # `pension` runs from 5000 to 30000, so no record could ever give a relevance
   # in range. That is settled from the scan, with nothing evaluated.
-  expect_error(aev(data, mortality = flat, overdispersion = 1, val_relevance = .i$pension),
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = .i$pension),
                "always above 1")
 
   # And a column that does lie in range passes, or the test above would hold for
   # the wrong reason.
-  expect_silent(aev(data, mortality = flat, overdispersion = 1, val_relevance = .i$fraction))
+  expect_silent(aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = .i$fraction))
 })
 
 test_that("a range that merely permits a violation is accepted", {
@@ -145,7 +145,7 @@ test_that("a range that merely permits a violation is accepted", {
   # than the span of this data. Refusing anything that might violate would
   # reject the ordinary decay kernel, and a check that fires on correct code is
   # worse than one that stays quiet on incorrect code.
-  expect_silent(aev(data, mortality = flat, overdispersion = 1,
+  expect_silent(aev(data, mortality = flat, weight = 1, overdispersion = 1,
                     val_distance = (2025 - .t) / 10))
 })
 
@@ -154,7 +154,7 @@ test_that("the range of `.t` is the data's exposure, so a bad kernel is caught",
   # instant, and that is settled from the exposure columns before a record is
   # read. It is only knowable because `.t` is bounded by the DATA -- against the
   # representable calendar the expression could be positive somewhere.
-  expect_error(aev(data, mortality = flat, overdispersion = 1,
+  expect_error(aev(data, mortality = flat, weight = 1, overdispersion = 1,
                    val_distance = (2000 - .t) / 10),
                "`val_distance` cannot be negative")
 })
@@ -174,7 +174,7 @@ test_that("the same kernel is accepted over data it suits", {
     exp_end   = datey::datey(1995)
   )
 
-  expect_silent(aev(earlier, mortality = flat, overdispersion = 1,
+  expect_silent(aev(earlier, mortality = flat, weight = 1, overdispersion = 1,
                     val_distance = (2000 - .t) / 10))
 })
 
@@ -183,11 +183,11 @@ test_that("the same kernel is accepted over data it suits", {
 test_that("relevance and distance default from a batch", {
   b <- batch(
     .exp_data = data, .overdispersion = 1, .val_distance = log(2),
-    inherited = aev(mortality = flat)
+    inherited = aev(mortality = flat, weight = 1)
   )
 
   expect_identical(b$inherited,
-                   aev(data, mortality = flat, overdispersion = 1, val_distance = log(2)))
+                   aev(data, mortality = flat, weight = 1, overdispersion = 1, val_distance = log(2)))
 })
 
 test_that("an analysis naming either spelling takes neither batch default", {
@@ -196,11 +196,11 @@ test_that("an analysis naming either spelling takes neither batch default", {
   # way to be told a default exists.
   b <- batch(
     .exp_data = data, .overdispersion = 1, .val_distance = log(2),
-    own = aev(mortality = flat, val_relevance = 0.25)
+    own = aev(mortality = flat, val_relevance = 0.25, weight = 1)
   )
 
   expect_identical(b$own,
-                   aev(data, mortality = flat, overdispersion = 1, val_relevance = 0.25))
+                   aev(data, mortality = flat, weight = 1, overdispersion = 1, val_relevance = 0.25))
 })
 
 test_that("a batched analysis giving both spellings is named in the complaint", {
@@ -209,8 +209,8 @@ test_that("a batched analysis giving both spellings is named in the complaint", 
   # second check rather than leaving it to the boundary.
   expect_error(
     batch(.exp_data = data, .overdispersion = 1,
-          fine    = aev(mortality = flat),
-          muddled = aev(mortality = flat, val_relevance = 0.5, val_distance = 1)),
+          fine    = aev(mortality = flat, weight = 1),
+          muddled = aev(mortality = flat, val_relevance = 0.5, weight = 1, val_distance = 1)),
     "`muddled` gives both"
   )
 })
@@ -218,7 +218,7 @@ test_that("a batched analysis giving both spellings is named in the complaint", 
 test_that("a batch may not give both spellings either", {
   expect_error(
     batch(.exp_data = data, .overdispersion = 1, .val_relevance = 0.5, .val_distance = 1,
-          a = aev(mortality = flat)),
+          a = aev(mortality = flat, weight = 1)),
     "not both"
   )
 })

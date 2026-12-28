@@ -22,19 +22,20 @@ test_that("variable() narrows to the most specific provable type", {
   expect_true(is_indicator(iv))
   expect_true(is_include(iv))
 
-  # static_variable() asserts no .t but still narrows to indicator when logical
-  expect_true(is_static_variable(static_variable(.i$pension)))
-  expect_true(is_indicator(static_variable(.i$sex == "male")))
+  # There is no `static_variable()`: `variable()` already narrows.
+  expect_true(is_static_variable(variable(.i$pension)))
+  expect_true(is_indicator(variable(.i$sex == "male")))
+  expect_false(exists("static_variable", envir = asNamespace("logmu"), inherits = FALSE))
 })
 
-test_that("static_variable() rejects time dependence", {
-  expect_error(static_variable(.t - .b), "must not depend on time")
-  expect_error(static_variable(.x), "must not depend on time")
+test_that("a variable that uses time is a variable and not a static one", {
+  expect_false(is_static_variable(variable(.t - .b)))
+  expect_false(is_static_variable(variable(.x)))
 })
 
 test_that("value() evaluates against facts and time", {
   expect_equal(
-    value(static_variable(.i$pension), .i = list(pension = 1000)),
+    value(variable(.i$pension), .i = list(pension = 1000)),
     1000
   )
   expect_equal(
@@ -55,7 +56,7 @@ test_that("value() needs .t when the variable uses time", {
 
 test_that("value() errors on a missing field", {
   expect_error(
-    value(static_variable(.i$missing), .i = list(pension = 1)),
+    value(variable(.i$missing), .i = list(pension = 1)),
     "was not supplied"
   )
 })

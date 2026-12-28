@@ -12,14 +12,14 @@
 compare_models(
   exp_data,
   models,
+  weight,
+  overdispersion,
   include = NULL,
-  weight = NULL,
   val_relevance = NULL,
   val_distance = NULL,
-  test_mortality = default_mortality(),
+  test_mortality = mortality_default(),
   Z = NULL,
   settings = NULL,
-  overdispersion = NULL,
   time_scale = NULL,
   time_scale_override = NULL,
   L_tolerance = default_L_tolerance,
@@ -46,25 +46,27 @@ best_fit(x)
 ranking and index \code{fits}. A candidate the list does not name takes its
 model's own \code{name}, and one with neither is labelled by position.}
 
+\item{weight}{A pronoun expression for the weight \eqn{w}, or a \code{variable}.
+Required. Give \code{weight = 1} for lives. Weights must not be negative.}
+
+\item{overdispersion}{The overdispersion \eqn{\Omega}: a single positive
+number, or the result of \code{\link[=measure_overdispersion]{measure_overdispersion()}}. Required. See
+\code{\link[=aev]{aev()}}.}
+
 \item{include}{An \code{include} restricting the population, or \code{NULL} for all of
 it.}
-
-\item{weight}{A pronoun expression for the weight \eqn{w}, or \code{NULL} for
-lives. Weights must not be negative.}
 
 \item{val_relevance, val_distance}{A pronoun expression for the second
 weighting factor, in either spelling. At most one may be given.}
 
 \item{test_mortality}{The mortality on which the \eqn{Z} scale is measured,
-once, for every candidate. See \code{\link[=fit]{fit()}}.}
+once, for every candidate. See \code{\link[=fit_model]{fit_model()}}.}
 
 \item{Z}{The \eqn{Z} scale as a single positive number, given instead
 of a \code{test_mortality} rather than as well as one.}
 
-\item{settings}{A \code{\link[=settings]{settings()}} object carrying \code{overdispersion} and
-\code{time_scale} or \code{time_scale_override}.}
-
-\item{overdispersion}{Given directly, this replaces the one in \code{settings}.}
+\item{settings}{A \code{\link[=settings]{settings()}} object carrying \code{time_scale} or
+\code{time_scale_override}.}
 
 \item{time_scale, time_scale_override}{The integration interval: \code{time_scale}
 is the coarsest allowed, and is refined to the scale the run needs, while
@@ -113,7 +115,7 @@ prints as 0. Both columns shift by the same constant, which keeps
 \code{best_fit()} returns the \code{fit} of the highest-ranked candidate.
 
 \code{summary()} returns a \code{summary.model_comparison}: the shifted \code{table} as
-printed, the header's numbers, and in \code{fits} the \link[=fit]{summary()} of every
+printed, the header's numbers, and in \code{fits} the \link[=fit_model]{summary()} of every
 converged candidate, best first. Printing it shows the ranking and then each
 candidate's coefficient table and correlation matrix.
 }
@@ -137,7 +139,7 @@ comparison across different base tables is meaningful.
 }
 
 \section{Reading the shortfall}{
-Where the weight is absent or is an indicator, \eqn{w^2 = w} makes \eqn{p}
+Where the weight is 1 or is an indicator, \eqn{w^2 = w} makes \eqn{p}
 exactly \code{k}, \eqn{L_{\mathrm{P}}} exactly \eqn{-}AIC\eqn{/2}, and a shortfall
 of 1 one parameter's worth -- which is the usual threshold for a difference
 that matters. For an \emph{ad hoc} weight the penalty is no longer a count and the
@@ -165,14 +167,14 @@ data <- exp_data(
 )
 
 # One death of each sex, so the split is identifiable.
-reference <- gompertz_mortality()
+reference <- mortality_gompertz()
 comparison <- compare_models(
   data,
   models = list(
-    level = model(reference, covariates(level = 1)),
-    sex   = model(reference, covariates(male = .i$male, female = !.i$male))
+    level = model(reference, variables(level = 1)),
+    sex   = model(reference, variables(male = .i$male, female = !.i$male))
   ),
-  settings = settings(overdispersion = 1)
+  weight = 1, overdispersion = 1
 )
 comparison
 coef(best_fit(comparison))

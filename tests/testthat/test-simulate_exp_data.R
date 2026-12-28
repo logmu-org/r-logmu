@@ -4,7 +4,7 @@
 #
 # Copyright (c) Tim Gordon
 
-# `simulate()` draws experience data from a known mortality. THE ORACLES:
+# `simulate_exp_data()` draws experience data from a known mortality. THE ORACLES:
 #
 #   * with the uniform draw pinned, the death instant is a line of arithmetic
 #     -- the constant-hazard crossing within the step -- so the walk is checked
@@ -17,7 +17,7 @@ years <- function(x) datey::datey(x)
 clicks_of <- function(x) as.double(unclass(x))
 click_year <- as.double(unclass(datey::durationy(1)))
 
-sexes <- categorical(labels = c("female", "male"))
+sexes <- category_domain(labels = c("female", "male"))
 
 population <- function(n, seed = 1) {
   set.seed(seed)
@@ -28,13 +28,13 @@ population <- function(n, seed = 1) {
   )
 }
 
-male <- gompertz_mortality(log_mu_0 = -3.6, slope_t = 0)
-female <- gompertz_mortality(log_mu_0 = -4.0, slope_t = 0)
+male <- mortality_gompertz(log_mu_0 = -3.6, slope_t = 0)
+female <- mortality_gompertz(log_mu_0 = -4.0, slope_t = 0)
 by_sex <- mortality(if (.i$sex == "male") male else female)
 
-test_that("simulate() returns experience data shaped exactly like real data", {
+test_that("simulate_exp_data() returns experience data shaped exactly like real data", {
   lives <- population(200)
-  data <- simulate(by_sex, seed = 7, lives = lives, exp_start = 2015, exp_end = 2020)
+  data <- simulate_exp_data(by_sex, seed = 7, lives = lives, exp_start = 2015, exp_end = 2020)
 
   expect_true(is_exp_data(data))
   expect_identical(names(unclass(data)),
@@ -55,15 +55,15 @@ test_that("simulate() returns experience data shaped exactly like real data", {
 
 test_that("the draw is reproducible and `nsim` gives a list", {
   lives <- population(100)
-  one <- simulate(by_sex, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
-  two <- simulate(by_sex, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
+  one <- simulate_exp_data(by_sex, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
+  two <- simulate_exp_data(by_sex, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
   expect_identical(one, two)
 
   set.seed(3)
-  three <- simulate(by_sex, lives = lives, exp_start = 2015, exp_end = 2020)
+  three <- simulate_exp_data(by_sex, lives = lives, exp_start = 2015, exp_end = 2020)
   expect_identical(one, three)
 
-  several <- simulate(by_sex, nsim = 2, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
+  several <- simulate_exp_data(by_sex, nsim = 2, seed = 3, lives = lives, exp_start = 2015, exp_end = 2020)
   expect_length(several, 2L)
   expect_identical(several[[1L]], one)
   expect_false(identical(several[[1L]], several[[2L]]))
@@ -78,13 +78,13 @@ test_that("with the draw pinned, a constant hazard dies exactly where the arithm
   steady <- mortality_const(log_mu = log(0.1))
 
   for (scale in c(1, 1 / 4, 1 / 12)) {
-    data <- simulate(steady, lives = lives, exp_start = 2015, exp_end = 2020, time_scale = scale)
+    data <- simulate_exp_data(steady, lives = lives, exp_start = 2015, exp_end = 2020, time_scale = scale)
     expect_identical(unclass(data)$E2R_died, c(TRUE, TRUE))
     expect_identical(unclass(data)$E2R_end, datey::mid_day(years(c(2017.5, 2017.5))))
   }
 
   # Not reached before the period ends: a survivor, censored at `exp_end`.
-  short <- simulate(steady, lives = lives, exp_start = 2015, exp_end = 2017)
+  short <- simulate_exp_data(steady, lives = lives, exp_start = 2015, exp_end = 2017)
   expect_identical(unclass(short)$E2R_died, c(FALSE, FALSE))
   expect_true(all(unclass(short)$E2R_end == years(2017)))
 })
@@ -100,12 +100,12 @@ test_that("with the draw pinned, a death whose midday would overrun its cap is r
   # `rep()` keeps the `datey` class from datey 0.1.2, which DESCRIPTION pins.
   lives$E2R_cap <- rep(datey::datey(2017, 7, 2, day_fraction = 0.4), 2L)
 
-  data <- simulate(mortality_const(log_mu = log(mu)), lives = lives, exp_start = 2015, exp_end = 2020)
+  data <- simulate_exp_data(mortality_const(log_mu = log(mu)), lives = lives, exp_start = 2015, exp_end = 2020)
   expect_identical(unclass(data)$E2R_died, c(TRUE, TRUE))
   expect_identical(unclass(data)$E2R_end, lives$E2R_cap)
 
   # Without the cap the same death is at that day's midday, after the cap.
-  free <- simulate(mortality_const(log_mu = log(mu)), lives = lives[, "birth", drop = FALSE],
+  free <- simulate_exp_data(mortality_const(log_mu = log(mu)), lives = lives[, "birth", drop = FALSE],
                    exp_start = 2015, exp_end = 2020)
   expect_identical(unclass(free)$E2R_end, datey::mid_day(years(c(2017.5, 2017.5))))
   expect_true(all(unclass(free)$E2R_end > lives$E2R_cap))
@@ -120,7 +120,7 @@ test_that("with the draw pinned, a death on the evening of its start day keeps i
   target <- mu * 0.1 / days_in_2015
   local_mocked_bindings(runif = function(n, ...) rep(exp(-target), n), .package = "stats")
   lives <- data.frame(birth = years(1950), E2R_start = datey::datey(2015, 1, 1, day_fraction = 0.75))
-  data <- simulate(mortality_const(log_mu = log(mu)), lives = lives, exp_start = 2015, exp_end = 2020)
+  data <- simulate_exp_data(mortality_const(log_mu = log(mu)), lives = lives, exp_start = 2015, exp_end = 2020)
 
   instant <- clicks_of(lives$E2R_start) + (target / mu) * click_year
   expect_identical(unclass(data)$E2R_died, TRUE)
@@ -137,7 +137,7 @@ test_that("with the draw pinned, the hazard is read at each step's midpoint", {
   local_mocked_bindings(runif = function(n, ...) rep(exp(-0.05), n), .package = "stats")
   rising <- mortality(-3 + 0.1 * (.t - 2015))
   lives <- data.frame(birth = years(1950))
-  data <- simulate(rising, lives = lives, exp_start = 2015, exp_end = 2020, time_scale = 1)
+  data <- simulate_exp_data(rising, lives = lives, exp_start = 2015, exp_end = 2020, time_scale = 1)
 
   mu_mid <- exp(-3 + 0.1 * 0.5)
   instant <- clicks_of(years(2015)) + (0.05 / mu_mid) * click_year
@@ -162,7 +162,7 @@ test_that("`E2R_start` and `E2R_cap` bound each life's window", {
   lives <- population(300)
   lives$E2R_start <- years(2015 + c(rep(0, 100), rep(1.5, 100), rep(-1, 100)))
   lives$E2R_cap <- years(c(rep(NA, 100), rep(2019, 100), rep(2018.25, 100)))
-  data <- simulate(by_sex, seed = 5, lives = lives, exp_start = 2015, exp_end = 2020)
+  data <- simulate_exp_data(by_sex, seed = 5, lives = lives, exp_start = 2015, exp_end = 2020)
   u <- unclass(data)
 
   expect_false("E2R_cap" %in% names(u))
@@ -188,7 +188,7 @@ test_that("lives with no window are dropped and counted", {
   lives <- population(50)
   lives$E2R_start <- years(c(rep(2015, 40), rep(2021, 10)))
   expect_message(
-    data <- simulate(by_sex, seed = 1, lives = lives, exp_start = 2015, exp_end = 2020),
+    data <- simulate_exp_data(by_sex, seed = 1, lives = lives, exp_start = 2015, exp_end = 2020),
     "10 of 50 lives had no exposure"
   )
   expect_identical(length(unclass(data)$birth), 40L)
@@ -201,18 +201,18 @@ test_that("the data is neutral against the mortality that made it", {
   # the whole population and by sex -- which also exercises the per-individual
   # `if` in the R-side evaluator over a whole population at once.
   lives <- population(6000)
-  data <- simulate(by_sex, seed = 11, lives = lives, exp_start = 2015, exp_end = 2020,
+  data <- simulate_exp_data(by_sex, seed = 11, lives = lives, exp_start = 2015, exp_end = 2020,
                    time_scale = 1 / 12)
 
-  whole <- aev(data, mortality = by_sex, overdispersion = 1)
+  whole <- aev(data, mortality = by_sex, weight = 1, overdispersion = 1)
   expect_lt(abs(log(whole$A / whole$E)), 4 * whole$log_A_over_E_stddev)
 
-  split <- aev(data, mortality = by_sex, overdispersion = 1,
-               breakdown = categories(.i$sex, "male", "female"))
+  split <- aev(data, mortality = by_sex, weight = 1, overdispersion = 1,
+               breakdown = by_category(.i$sex, "male", "female"))
   expect_true(all(abs(log(split$A / split$E)) < 4 * split$log_A_over_E_stddev))
 
   # And a fit of a level on the truth finds nothing to fit.
-  f <- fit(data, model(by_sex, covariates(level = 1)), overdispersion = 1)
+  f <- fit_model(data, model(by_sex, variables(level = 1)), weight = 1, overdispersion = 1)
   expect_lt(abs(unname(f$beta)), 4 * sqrt(f$variance[1, 1]))
 })
 
@@ -223,45 +223,45 @@ test_that("a mortality table simulates too", {
   log_mu <- outer(-9 + 0.09 * ages, 0:9 * -0.01, `+`)
   table <- mortality_table(x_start = 0, t_start = 2013, log_mu = log_mu)
   lives <- population(3000)
-  data <- simulate(table, seed = 2, lives = lives, exp_start = 2015, exp_end = 2020)
+  data <- simulate_exp_data(table, seed = 2, lives = lives, exp_start = 2015, exp_end = 2020)
 
   expect_true(is_exp_data(data))
-  whole <- aev(data, mortality = table, overdispersion = 1)
+  whole <- aev(data, mortality = table, weight = 1, overdispersion = 1)
   expect_lt(abs(log(whole$A / whole$E)), 4 * whole$log_A_over_E_stddev)
 })
 
 test_that("bad populations are refused with a reason", {
   lives <- population(10)
-  expect_error(simulate(by_sex, exp_start = 2015, exp_end = 2020), "`lives` is required")
-  expect_error(simulate(by_sex, lives = lives), "`exp_start` and `exp_end` are required")
-  expect_error(simulate(by_sex, lives = lives, exp_start = 2020, exp_end = 2015),
+  expect_error(simulate_exp_data(by_sex, exp_start = 2015, exp_end = 2020), "`lives` is required")
+  expect_error(simulate_exp_data(by_sex, lives = lives), "`exp_start` and `exp_end` are required")
+  expect_error(simulate_exp_data(by_sex, lives = lives, exp_start = 2020, exp_end = 2015),
                "`exp_start` must be before")
-  expect_error(simulate(by_sex, nsim = 0, lives = lives, exp_start = 2015, exp_end = 2020),
+  expect_error(simulate_exp_data(by_sex, nsim = 0, lives = lives, exp_start = 2015, exp_end = 2020),
                "`nsim`")
-  expect_error(simulate(by_sex, lives = lives[, "sex", drop = FALSE], exp_start = 2015,
+  expect_error(simulate_exp_data(by_sex, lives = lives[, "sex", drop = FALSE], exp_start = 2015,
                         exp_end = 2020),
                "`birth` column")
-  expect_error(simulate(by_sex, lives = list(years(1950), 1), exp_start = 2015, exp_end = 2020),
+  expect_error(simulate_exp_data(by_sex, lives = list(years(1950), 1), exp_start = 2015, exp_end = 2020),
                "named list")
 
-  done <- simulate(by_sex, seed = 1, lives = lives, exp_start = 2015, exp_end = 2020)
-  expect_error(simulate(by_sex, lives = done, exp_start = 2015, exp_end = 2020),
+  done <- simulate_exp_data(by_sex, seed = 1, lives = lives, exp_start = 2015, exp_end = 2020)
+  expect_error(simulate_exp_data(by_sex, lives = done, exp_start = 2015, exp_end = 2020),
                "already an `exp_data`")
 
   lives$E2R_died <- FALSE
-  expect_error(simulate(by_sex, lives = lives, exp_start = 2015, exp_end = 2020),
+  expect_error(simulate_exp_data(by_sex, lives = lives, exp_start = 2015, exp_end = 2020),
                "must not carry `E2R_died`")
   lives$E2R_died <- NULL
   lives$E2R_cap <- 2017
-  expect_error(simulate(by_sex, lives = lives, exp_start = 2015, exp_end = 2020),
+  expect_error(simulate_exp_data(by_sex, lives = lives, exp_start = 2015, exp_end = 2020),
                "must be a `datey` column")
   lives$E2R_cap <- NULL
   ragged <- as.list(lives)
   ragged$extra <- 1:3
-  expect_error(simulate(by_sex, lives = ragged, exp_start = 2015, exp_end = 2020),
+  expect_error(simulate_exp_data(by_sex, lives = ragged, exp_start = 2015, exp_end = 2020),
                "same length")
 
-  expect_error(simulate(by_sex, lives = lives[1:10, 1:3], exp_start = 2015, exp_end = 2020,
+  expect_error(simulate_exp_data(by_sex, lives = lives[1:10, 1:3], exp_start = 2015, exp_end = 2020,
                         time_scale = 0.3),
                "`time_scale`")
 })

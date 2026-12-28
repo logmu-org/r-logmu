@@ -73,7 +73,7 @@ test_that("a concept object handed in as an obj leaf is lowered", {
   # written into a pronoun expression never reaches the engine as a leaf. These
   # calls hand one over directly, which is the only way to reach that lowering
   # and the reason it is tested here rather than through `aev()`.
-  amounts <- static_variable(.i$amount)
+  amounts <- variable(.i$amount)
 
   by_object <- aev(weight = it_obj(amounts))
   by_expression <- aev(weight = it_ast(~ .i$amount))
@@ -285,7 +285,7 @@ test_that("mortality is exponentiated once however many outputs read it", {
 
 test_that("an include clips what the AEV counts", {
   # Half the exposure of the first individual, and the clip cuts the end off, so the death goes too.
-  res <- aev(include = period(2010, 2011.5))
+  res <- aev(include = include_period(2010, 2011.5))
 
   clipped <- pmin(end_clicks, as.integer(2011.5 * clicks_per_year)) - start_clicks
   clipped_years <- pmax(0, clipped) / clicks_per_year
@@ -339,7 +339,7 @@ test_that("a finer integration interval gives the same answer for a constant int
 })
 
 test_that("an excluded individual is skipped rather than run, and contributes nothing", {
-  res <- aev(include = period(2030, 2040))
+  res <- aev(include = include_period(2030, 2040))
 
   expect_equal(res$contributions$A, rep(0, 3), tolerance = 1e-12)
   expect_equal(res$contributions$E, rep(0, 3), tolerance = 1e-12)

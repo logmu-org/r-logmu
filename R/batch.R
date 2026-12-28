@@ -13,7 +13,7 @@
 # thing.
 batch_operations <- function() {
   list(aev = list(definition = aev, plan = batch_plan_aev),
-       fit = list(definition = fit, plan = batch_plan_fit),
+       fit_model = list(definition = fit_model, plan = batch_plan_fit),
        compare_models = list(definition = compare_models, plan = batch_plan_compare_models))
 }
 
@@ -60,8 +60,9 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' @section Settings are defaults, not overrides:
 #' Every dotted argument supplies a default for the analyses inside. An analysis
 #' naming its own value wins; the batch's applies when it has none; it is an
-#' error only when neither supplies one. So `overdispersion` remains required
-#' without **logmu** ever assuming a value for it.
+#' error only when neither supplies one. So `weight` and `overdispersion` remain
+#' required without **logmu** ever assuming a value for either: each analysis
+#' takes them from its own call or from `.weight` and `.overdispersion`.
 #'
 #' The dot marks a batch setting, and it is what stops a setting colliding with
 #' an analysis you have named. **An element of a batch may not be named with a
@@ -88,7 +89,7 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' per distinct interval.
 #'
 #' @section Fits in a batch:
-#' [fit()] and [compare_models()] may be batched alongside [aev()]. The pass
+#' [fit_model()] and [compare_models()] may be batched alongside [aev()]. The pass
 #' each makes over the population, for \eqn{Z} and the figures its header
 #' reports, joins the batch's shared pass. Once that pass is over, every model
 #' in the batch -- each fit's, and each candidate of each comparison -- is
@@ -96,7 +97,7 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' iterating, and each converges on its own. The answers are exactly those of
 #' the same calls made alone; only the time taken changes.
 #'
-#' **A fit that fails does not stop the batch.** Where a lone `fit()` would
+#' **A fit that fails does not stop the batch.** Where a lone `fit_model()` would
 #' raise an error because the model is not identifiable or did not converge,
 #' its element holds that error instead -- a condition of class `fit_failure`,
 #' carrying the message and the engine's `status` -- and one warning names
@@ -104,7 +105,7 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #' as the lone call would have. Anything else that goes wrong, such as a
 #' malformed argument or an interrupt, still stops the whole batch.
 #'
-#' @param ... Named calls to **logmu** analyses: [aev()], [fit()] or
+#' @param ... Named calls to **logmu** analyses: [aev()], [fit_model()] or
 #'   [compare_models()]. Each name becomes a name in the result and may not
 #'   begin with a dot.
 #' @param .exp_data,.include,.weight,.val_relevance,.val_distance,.breakdown,.test_mortality,.Z,.settings,.overdispersion,.time_scale,.time_scale_override,.L_tolerance,.armijo,.max_iterations,.max_halvings
@@ -140,7 +141,7 @@ batch_paired_arguments <- list(c("val_relevance", "val_distance"),
 #'   .overdispersion = 2,
 #'   .weight         = .i$pension,
 #'   light = aev(mortality = mortality_const(log_mu = -4.5)),
-#'   heavy = aev(mortality = mortality_const(log_mu = -4.0), overdispersion = 1)
+#'   heavy = aev(mortality = mortality_const(log_mu = -4.0), weight = 1, overdispersion = 1)
 #' )
 #'
 #' b$light
@@ -331,7 +332,7 @@ batch_mentioned_names <- function(expr) {
   if (identical(head, quote(`$`)) || identical(head, quote(`@`))) {
     return(batch_mentioned_names(expr[[2L]]))
   }
-  # `logmu::fit` names a function in a namespace, not two variables.
+  # `logmu::fit_model` names a function in a namespace, not two variables.
   if (identical(head, quote(`::`)) || identical(head, quote(`:::`))) {
     return(character())
   }
@@ -349,6 +350,20 @@ batch_refuse_both <- function(given, name, pair, why) {
   if (!is.null(given[[pair[[1L]]]]) && !is.null(given[[pair[[2L]]]])) {
     stop("`", name, "` gives both `", pair[[1L]], "` and `", pair[[2L]], "`. ", why,
          call. = FALSE)
+  }
+}
+
+# Neither `weight` nor `overdispersion` has a default, so an analysis must be
+# given each by its own call or by the batch. Said here so that the message can
+# name the analysis.
+batch_ensure_weight_and_overdispersion <- function(given, name) {
+  for (argument in c("weight", "overdispersion")) {
+    if (is.null(given[[argument]])) {
+      stop("`", name, "` has no `", argument, "`. Give it in the call, or once as `.",
+           argument, "` for the whole batch.",
+           if (identical(argument, "weight")) " Lives is `weight = 1`." else "",
+           call. = FALSE)
+    }
   }
 }
 
@@ -381,7 +396,10 @@ batch_plan_aev <- function(given, caller, name) {
   batch_refuse_both(given, name, c("time_scale", "time_scale_override"),
                     "They are the coarsest step allowed and the step itself, so give either, not both.")
 
-  asts <- list(ast("mortality"), ast("weight"), ast("val_relevance"), ast("val_distance"))
+  batch_ensure_weight_and_overdispersion(given, name)
+
+  asts <- list(ast("mortality"), required_weight_ast(given[["weight"]], caller),
+               ast("val_relevance"), ast("val_distance"))
 
   # THE STEP THIS ANALYSIS RUNS AT, refined to what it integrates. Analyses
   # whose steps differ are run in separate passes by `batch_run()`.
@@ -399,7 +417,7 @@ batch_plan_aev <- function(given, caller, name) {
   )
 }
 
-# `fit()`'s half of the protocol, and `compare_models()`'s below it. Both take
+# `fit_model()`'s half of the protocol, and `compare_models()`'s below it. Both take
 # the same arguments apart from the model, so what they share is resolved here,
 # in the order the lone calls resolve it, and each planner adds its own.
 batch_fitting_inputs <- function(given, caller, name) {
@@ -424,9 +442,11 @@ batch_fitting_inputs <- function(given, caller, name) {
   batch_refuse_both(given, name, c("time_scale", "time_scale_override"),
                     "They are the coarsest step allowed and the step itself, so give either, not both.")
 
+  batch_ensure_weight_and_overdispersion(given, name)
+
   resolved <- resolve_settings(value("settings"), value("overdispersion"),
                                value("time_scale"), value("time_scale_override"))
-  weight_ast <- ast("weight")
+  weight_ast <- required_weight_ast(given[["weight"]], caller)
   relevance_ast <- ast("val_relevance")
   distance_ast <- ast("val_distance")
   test <- fit_test_mortality(given[["test_mortality"]], is.null(given[["test_mortality"]]),
@@ -451,7 +471,7 @@ batch_fitting_inputs <- function(given, caller, name) {
     Z = value("Z"),
 
     # THE SIGNATURE'S OWN DEFAULTS where the analysis and the batch are both
-    # silent, named once in `fit.R` so that the two cannot drift apart.
+    # silent, named once in `fit_model.R` so that the two cannot drift apart.
     method = function(start) {
       fit_method(start,
                  value("L_tolerance") %||% default_L_tolerance,

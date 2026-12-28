@@ -10,7 +10,7 @@
 
 cols <- list(
   birth  = datey::datey(1960),
-  sex    = encode("male", categorical(labels = c("female", "male"))),
+  sex    = encode("male", category_domain(labels = c("female", "male"))),
   salary = 30000,
   smoker = TRUE
 )

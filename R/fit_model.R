@@ -47,14 +47,14 @@ default_max_halvings <- 30L
 #' and they are alternatives rather than a pair:
 #'
 #' - `test_mortality` names the mortality \eqn{Z} is measured on, over this same
-#'   data, weight and include. It defaults to [default_mortality()], and a fixed
+#'   data, weight and include. It defaults to [mortality_default()], and a fixed
 #'   shared choice is worth more here than a good one, since \eqn{Z}'s job is to
 #'   be one yardstick.
 #' - `Z` gives \eqn{Z} directly as a number, skipping the measurement.
 #'   This is what model selection needs, the caller having obtained it once and
 #'   passed it to every candidate, and [compare_models()] does exactly that.
 #'
-#' Where the weight is absent, is the literal 1, or takes only the values 0 and
+#' Where the weight is 1, i.e. lives, or takes only the values 0 and
 #' 1 -- a logical expression, or a column holding nothing but zeros and ones --
 #' \eqn{w^2 = w} makes \eqn{Z} exactly one. The engine recognises such a weight
 #' and accumulates \eqn{\mathrm{E}w^2} as \eqn{\mathrm{E}w} itself, so the
@@ -73,19 +73,21 @@ default_max_halvings <- 30L
 #'
 #' @param exp_data The experience data.
 #' @param model The [model()] to fit.
+#' @param weight A pronoun expression for the weight \eqn{w}, or a `variable`.
+#'   Required. Give `weight = 1` for lives. Weights must not be negative.
+#' @param overdispersion The overdispersion \eqn{\Omega}: a single positive
+#'   number, or the result of [measure_overdispersion()]. Required. See
+#'   [aev()].
 #' @param include An `include` restricting the population, or `NULL` for all of
 #'   it.
-#' @param weight A pronoun expression for the weight \eqn{w}, or `NULL` for
-#'   lives. Weights must not be negative.
 #' @param val_relevance,val_distance A pronoun expression for the second
 #'   weighting factor, in either spelling. At most one may be given.
 #' @param test_mortality The mortality on which the \eqn{Z} scale is measured.
 #'   See Details.
 #' @param Z The \eqn{Z} scale as a single positive number, given instead
 #'   of a `test_mortality` rather than as well as one.
-#' @param settings A [settings()] object carrying `overdispersion` and
-#'   `time_scale` or `time_scale_override`.
-#' @param overdispersion Given directly, this replaces the one in `settings`.
+#' @param settings A [settings()] object carrying `time_scale` or
+#'   `time_scale_override`.
 #' @param time_scale,time_scale_override The integration interval: `time_scale`
 #'   is the coarsest allowed, and is refined to the scale the model, the weights
 #'   and the test mortality declare, while `time_scale_override` is the interval
@@ -103,7 +105,7 @@ default_max_halvings <- 30L
 #' @param x,object A `fit`.
 #' @param ... Ignored.
 #' @returns
-#' `fit()` returns a `fit`, whose fields are `beta`, `mortality` (the fitted
+#' `fit_model()` returns a `fit`, whose fields are `beta`, `mortality` (the fitted
 #' model as a `mortality`), `variance`, `L`, `p`, `L_P`, `Z`, `overdispersion`,
 #' `time_scale` (the integration interval the fit used, as a `durationy`),
 #' `population` (the population and test-mortality numbers `print()` reports),
@@ -142,23 +144,23 @@ default_max_halvings <- 30L
 #'   exp_end   = datey::datey(2020)
 #' )
 #'
-#' m <- model(ref_mortality = gompertz_mortality(), covariates = covariates(level = 1))
-#' fit(data, m, settings = settings(overdispersion = 1))
-#' @name fit
+#' m <- model(ref_mortality = mortality_gompertz(), variables = variables(level = 1))
+#' fit_model(data, m, weight = 1, overdispersion = 1)
+#' @name fit_model
 NULL
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
-fit <- function(exp_data,
+fit_model <- function(exp_data,
                 model,
+                weight,
+                overdispersion,
                 include = NULL,
-                weight = NULL,
                 val_relevance = NULL,
                 val_distance = NULL,
-                test_mortality = default_mortality(),
+                test_mortality = mortality_default(),
                 Z = NULL,
                 settings = NULL,
-                overdispersion = NULL,
                 time_scale = NULL,
                 time_scale_override = NULL,
                 start = NULL,
@@ -171,14 +173,13 @@ fit <- function(exp_data,
   ensure_is_exp_data(exp_data)
   if (missing(model)) stop("`model` is required.", call. = FALSE)
   ensure_is_model(model)
+  ensure_weight_and_overdispersion(missing(weight), missing(overdispersion))
 
   resolved <- resolve_settings(settings, overdispersion, time_scale, time_scale_override)
 
-  # CAPTURED FROM THE CALLER'S FRAME. `missing()` rather than a value test, for
-  # the reason `aev()` gives: `substitute()` on an unsupplied argument yields
-  # its default, so a value test cannot tell `weight = NULL` from no weight.
+  # CAPTURED FROM THE CALLER'S FRAME, as `aev()` does it.
   caller <- parent.frame()
-  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  weight_ast <- required_weight_ast(substitute(weight), caller)
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
   test <- fit_test_mortality(substitute(test_mortality), missing(test_mortality), Z, caller)
@@ -198,10 +199,10 @@ fit <- function(exp_data,
 # `run_plans()` then runs every plan's fits in ONE engine call, so that they
 # share each walk of the data, and hands each finaliser its own runs back.
 #
-# `fit()` above is the degenerate batch of one, so a batched fit and a lone one
+# `fit_model()` above is the degenerate batch of one, so a batched fit and a lone one
 # cannot drift apart.
 #
-# A FAILURE IS RAISED AS A `fit_failure` CONDITION. A lone `fit()` lets it
+# A FAILURE IS RAISED AS A `fit_failure` CONDITION. A lone `fit_model()` lets it
 # propagate, which is the ordinary error it always was; `batch()` catches that
 # class and no other, so the element holds the diagnosis and the rest of the
 # batch survives, while an interrupt or a malformed argument still stops it.
@@ -313,7 +314,7 @@ fit_failure <- function(run, model, L_tolerance) {
 
 # One model as the engine wants it, for `cpp_veil_fit_runs()`. The run comes
 # back with NO INTERPRETATION OF THE ANSWER: the status is as the engine set it,
-# because the two callers do different things with a failure -- `fit()` raises,
+# because the two callers do different things with a failure -- `fit_model()` raises,
 # and `compare_models()` records it and ranks the rest. The dataset, the time
 # scale and the thread count are the run's, not the model's, so they are not
 # here.
@@ -341,7 +342,7 @@ fit_engine_spec <- function(model, include, weight_ast, relevance_ast, distance_
     # does not vary with time and nothing more -- a column's type is unknown until the data arrives.
     # The engine walks the data once before compiling and refuses a claim that does not hold, which
     # is what earns the right to leave the off-diagonal integrals out of the block entirely.
-    disjoint = is_disjoint(model$covariates)
+    disjoint = is_disjoint(model$variables)
   )
 }
 
@@ -365,7 +366,7 @@ fit_start <- function(start, terms) {
 # never evaluated: `substitute()` on an unsupplied argument yields the default
 # EXPRESSION, which would have to be evaluated in the caller's frame, where
 # `default_mortality` need not be visible at all if the user called
-# `logmu::fit()` without attaching the package. So the default is named twice, in
+# `logmu::fit_model()` without attaching the package. So the default is named twice, in
 # the signature for `?fit` and here for the code, and a test pins the two as
 # giving identical results.
 #
@@ -384,7 +385,7 @@ fit_test_mortality <- function(expr, absent, Z, caller) {
          "used to work out.", call. = FALSE)
   }
   if (absent) {
-    value <- default_mortality()
+    value <- mortality_default()
     return(list(ast = it_obj(value), name = name(value)))
   }
 
@@ -470,7 +471,7 @@ fit_population_read <- function(results) {
 # does the same thing, and does it better: `passFoldIndicatorSquares` rewrites
 # `w * w` to `w` wherever `w` is zero or one -- including a bare logical column,
 # which R cannot see from the expression -- and sharing then makes `Ew^2` the
-# same accumulator as `Ew`, so the ratio is 1 to the bit. `test-fit.R` holds that
+# same accumulator as `Ew`, so the ratio is 1 to the bit. `test-fit_model.R` holds that
 # identity to `expect_identical()`; if it ever fails, the exactness of `p = k`
 # for an indicator weight has gone and a shortcut here would be needed again.
 #
@@ -501,14 +502,14 @@ resolve_Z <- function(Z, population) {
 
 # WHAT THE USER WROTE, not what the object is. `it_deparse()` renders an obj leaf
 # as `<mortality_expr>`, which identifies nothing; the expression they typed --
-# `gompertz_mortality()`, `reference`, `include(.i$group == "a")` -- identifies
+# `mortality_gompertz()`, `reference`, `include(.i$group == "a")` -- identifies
 # it exactly. The weight is the exception: it was parsed, so its AST deparses
 # back to the pronoun expression itself.
 #
 # THE TEST MORTALITY IS LABELLED BY ITS NAME where it has one, and by what was
 # typed otherwise: `S4PMA` says more than `tables$pensioners`, and far more
-# than an inline `gompertz_mortality(-3.8, 0.1, ...)` cut to sixty characters.
-# The default needs no case of its own: `default_mortality()` is named, so it
+# than an inline `mortality_gompertz(-3.8, 0.1, ...)` cut to sixty characters.
+# The default needs no case of its own: `mortality_default()` is named, so it
 # reads the same whether the user left `test_mortality` out or passed it. The
 # name comes from `fit_test_mortality()`, which explains why the AST cannot
 # supply it.
@@ -654,18 +655,25 @@ new_fit <- function(run, model, Z, overdispersion, population, arguments, call_l
   # where it came from.
   name(fitted) <- name(model)
 
+  # A PENALTY EARNED BEFORE THE FIT IS PART OF `p`, so that `L - L_P = p` holds
+  # for every fit and a comparison needs no special case. It is kept beside `p`
+  # as well, so the part the fit measured can still be read.
+  carried <- additional_penalty(model)
+  penalty <- run$penalty + carried
+
   structure(
     list(
       beta = beta,
       mortality = fitted,
       variance = unpack_triangle(run$variance, length(labels), labels),
       L = run$log_likelihood,
-      p = run$penalty,
+      p = penalty,
+      additional_penalty = carried,
 
       # L_P = L(beta_hat) - p, which is what models are compared on. Where the
-      # weight is an indicator `p` is exactly the number of terms, and this is
-      # then -AIC/2.
-      L_P = run$log_likelihood - run$penalty,
+      # weight is an indicator and nothing was carried, `p` is exactly the
+      # number of terms, and this is then -AIC/2.
+      L_P = run$log_likelihood - penalty,
 
       # REPORTED, because it is the unit every one of these numbers is quoted
       # in. An unusual portfolio or a changed test mortality is then visible
@@ -727,15 +735,15 @@ unpack_triangle <- function(packed, terms, labels) {
   out
 }
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 is_fit <- function(x) inherits(x, fit_class)
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 coef.fit <- function(object, ...) object$beta
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 vcov.fit <- function(object, ...) object$variance
 
@@ -744,7 +752,7 @@ vcov.fit <- function(object, ...) object$variance
 # returns `object$residuals`, which is a silent `NULL`. The message says where
 # residuals actually come from: an A/E on the fitted mortality, over whatever
 # breakdown of the data is wanted.
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 residuals.fit <- function(object, ...) {
   stop("A `fit` keeps no data, so it has no residuals of its own. Run an A/E on ",
@@ -796,7 +804,7 @@ cat_correlation <- function(correlation) {
   invisible(NULL)
 }
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 summary.fit <- function(object, ...) {
   structure(
@@ -814,13 +822,14 @@ summary.fit <- function(object, ...) {
       correlation = fit_correlation(object),
       L = object$L,
       p = object$p,
+      additional_penalty = object$additional_penalty %||% 0,
       L_P = object$L_P
     ),
     class = "summary.fit"
   )
 }
 
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 print.summary.fit <- function(x, ...) {
   cat(sprintf("<fit: %d term%s, %d iteration%s, %d walk%s of the data>\n",
@@ -839,6 +848,9 @@ print.summary.fit <- function(x, ...) {
   # values themselves; only a comparison shifts them.
   cat(sprintf("\nL %s   p %s   L_P %s   k %d\n",
               format(x$L), format(x$p), format(x$L_P), x$terms))
+  if (isTRUE(x$additional_penalty != 0)) {
+    cat(sprintf("p includes an additional penalty of %s\n", format(x$additional_penalty)))
+  }
   invisible(x)
 }
 
@@ -846,7 +858,7 @@ print.summary.fit <- function(x, ...) {
 # summary would then reveal, so the two are one view; `summary()` exists to be
 # computed on -- `summary(f)$coefficients`, `summary(f)$correlation` -- rather
 # than to say more.
-#' @rdname fit
+#' @rdname fit_model
 #' @export
 print.fit <- function(x, ...) {
   print(summary(x))

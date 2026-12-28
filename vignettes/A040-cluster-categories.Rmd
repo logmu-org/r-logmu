@@ -1,5 +1,6 @@
 ---
 title: "Cluster categories"
+description: "Group the values of a categorical rating factor with cluster_categories() in logmu, allowing for weights, overdispersion and the search itself, and carry the penalty to a fitted model with add_penalty()."
 output:
   rmarkdown::html_vignette:
     mathjax: default
@@ -9,4 +10,237 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-TODO
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(logmu)
+```
+
+Some rating factors have too many values to fit one by one. A postcode
+classification may have sixty types, and no portfolio has the deaths to give
+each of them its own mortality. The types have to be grouped, and the grouping
+has to come from the data.
+
+That last point is the difficulty. A grouping chosen because it fits the data
+will fit the data, and an ordinary penalty of one per parameter takes no account
+of the choosing. `cluster_categories()` finds the best grouping under a penalty
+that does, and `add_penalty()` carries what the search cost to any model that
+then uses the result.
+
+## A portfolio to work on
+
+Here is a portfolio with thirty socio-economic types. Mortality has three
+levels, which we will pretend not to know, and type `t30` has no members at all.
+
+```{r data}
+set.seed(20261222)
+
+type_labels <- sprintf("t%02d", 1:30)
+types <- category_domain(labels = type_labels, sorted_codes = 1:30, name = "types")
+
+true_loading <- category_map(
+  keys   = encode(type_labels, types),
+  values = rep(c(-0.3, 0, 0.35), each = 10)
+)
+
+lives <- 30000
+population <- data.frame(
+  birth   = datey::datey(2015 - runif(lives, 60, 90)),
+  type    = encode(sample(type_labels[1:29], lives, replace = TRUE), types),
+  pension = round(exp(rnorm(lives, log(9000), 0.8)))
+)
+
+reference <- mortality_gompertz(log_mu_0 = -4, slope_t = 0)
+truth <- mortality(reference + true_loading(.i$type))
+
+portfolio <- simulate_exp_data(truth, lives = population,
+                               exp_start = datey::datey(2015),
+                               exp_end = datey::datey(2020))
+sum(portfolio$E2R_died)
+```
+
+The category is declared with `category_domain()` and the column is encoded in
+it. That is required here, because the result of a clustering is a map from one
+domain to another, and a map needs to know every value it might be asked about,
+including one that this portfolio happens not to hold.
+
+## Clustering
+
+The first argument is the category to cluster. The second says whether its
+values have an order that should be respected. It has no default, because the
+same classification can be ranked for one purpose and unranked for another.
+
+```{r unordered}
+found <- cluster_categories(
+  .i$type, ordered = FALSE, portfolio,
+  mortality = reference, weight = 1, overdispersion = 1
+)
+found
+```
+
+With `ordered = FALSE` the types are sorted by their own mortality relative to
+`mortality` and adjacent runs are grouped. Each type's mortality is first
+smoothed towards the overall level, so a type with little data is not placed by
+chance alone. The amount of smoothing depends on `tau squared`, the estimated
+variance of relative mortality between types.
+
+The weight and the overdispersion are stated, as everywhere in logmu. Here they
+are lives and 1, which is right for simulated data.
+
+`t30`, which nobody has, is still given a
+cluster, because the map has to answer for it in other data. It sits at the
+overall level of mortality and joins a neighbour from there.
+
+## What the numbers mean
+
+`L`, `p` and `L_P` are the log-likelihood, the penalty and the penalised
+log-likelihood, each **relative to a single cluster**. A positive `L_P` says the
+clustering beat having no clustering at all.
+
+```{r numbers}
+c(L = found$L, p = found$p, L_P = found$L_P)
+```
+
+The penalty is heavier than a fit's. A fit charges about one for each
+parameter. Here each cluster is charged one for its level, and every type near
+a boundary between two clusters is charged for the chance that it has landed
+on the wrong side. Clusters that are far apart relative to the noise in each
+type earn little; clusters that run into each other earn a great deal. The
+reasoning is in the theory notes.
+
+The A/E of each cluster and of each type are in the result as `aev` objects, so
+they can be charted or tabulated like any other.
+
+```{r aevs}
+found$clusters
+head(as.data.frame(found$categories)[c("name", "group", "A", "E", "A_over_E")])
+```
+
+## Respecting an order
+
+These types were declared with an order, so the alternative is to keep it and
+cluster adjacent types only.
+
+```{r ordered}
+ranked <- cluster_categories(
+  .i$type, ordered = TRUE, portfolio,
+  mortality = reference, weight = 1, overdispersion = 1
+)
+ranked
+```
+
+The order is now an assumption instead of a finding, and the clusters are runs
+of the declared order. The penalty has a different form: four for each
+cluster, which is one for its level and three for the search for its boundary. Asking for
+`ordered = TRUE` on a domain with no declared order is an error.
+
+## Weights
+
+Nothing above depends on the weight being lives. To cluster on amounts, say so.
+
+```{r amounts}
+by_amount <- cluster_categories(
+  .i$type, ordered = FALSE, portfolio,
+  mortality = reference, weight = .i$pension, overdispersion = 1
+)
+by_amount
+```
+
+The method sees the weight only through the weighted A, E and V. The penalty
+for a cluster is in units of `V / E`, the weight of a typical death, so a
+portfolio dominated by a few large pensions is rightly treated as having less
+information than its head count suggests. Any weight may be used.
+
+## Fewer or more clusters
+
+`penalty_multiplier` scales the whole penalty. The default of 1 is the
+theoretical value. Larger values give fewer clusters, although three levels as
+clear as these survive a multiplier of 3 and only the penalty changes.
+
+```{r multiplier}
+cautious <- cluster_categories(
+  .i$type, ordered = FALSE, portfolio,
+  mortality = reference, weight = 1, overdispersion = 1,
+  penalty_multiplier = 3
+)
+length(cautious$clusters)
+c(default = found$additional_penalty, cautious = cautious$additional_penalty)
+```
+
+## Using the clusters in a model
+
+The result holds a map from types to clusters. Applied to the type, it gives a
+category that can be used like any other, and `by_category()` turns that into
+one model term for each cluster. These types have a declared order, so the
+ordered clustering is the one to use.
+
+```{r model}
+to_cluster <- ranked$map
+to_cluster(encode(c("t01", "t15", "t30", NA), types))
+
+clustered <- model(reference, variables(by_category(to_cluster(.i$type))))
+clustered
+```
+
+The map is given a name first, because a pronoun expression applies a map by
+its name. The terms are marked disjoint without being told, because nobody can
+be in two clusters, and the fit is quicker for it.
+
+Fitted on its own, this model is flattered. Its three parameters look cheap,
+but they were chosen from the data by a search. `add_penalty()` attaches what
+the search cost.
+
+```{r penalised}
+honest <- add_penalty(clustered, ranked)
+honest
+
+fit_model(portfolio, honest, weight = 1, overdispersion = 1)
+```
+
+The coefficients are the same as for the plain model. Only `p`, and so `L_P`,
+has changed.
+
+## Comparing
+
+The penalty matters when models are compared. Here the clustered model is set
+against a single level and against a term for every type. It appears three
+times: with no penalty, with the penalty of the ordered search, and with the
+penalty of the unordered search, which found the same three groups of types
+with data.
+
+```{r compare}
+level    <- model(reference, variables(level = 1))
+per_type <- model(reference, variables(by_category(.i$type, .source = type_labels[1:29])))
+
+compare_models(
+  portfolio,
+  list(
+    level     = level,
+    per_type  = per_type,
+    flattered = clustered,
+    ordered   = honest,
+    unordered = add_penalty(clustered, found)
+  ),
+  weight = 1, overdispersion = 1
+)
+```
+
+`flattered`, `ordered` and `unordered` have the same fit and differ only in
+`p`.
+
+With its penalty, either clustering still beats a term for every type, and by
+a much smaller margin than the flattered figure suggests. The two penalties
+are close here because the three levels are well separated. Where levels run
+into each other, taking the order from the data costs far more than being
+given it, so a classification with a defensible order should declare it.
+
+The penalty belongs to the meeting of a model and the data its form was chosen
+on. If the clusters had been found on an earlier period, or on another
+portfolio, they would have earned no penalty on this one, and the plain model
+would be the right one to fit. That is why the penalty is attached where the
+model meets the data and the model itself is left alone.

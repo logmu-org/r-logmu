@@ -18,7 +18,7 @@ base_table_class <- "base_table"
 #' be provided as a vector in one (and only one) of `q`, `mu` or `log_mu`.
 #'
 #' A base table is not a `mortality` by itself. Add a projection to it,
-#' e.g. `base + projection` (see [q_projection_table()]), or turn it into a
+#' e.g. `base + projection` (see [projection_table_q()]), or turn it into a
 #' mortality that does not vary with time using [mortality_table()].
 #'
 #' Everything about ages, terminal age and \eqn{q} rates is as for

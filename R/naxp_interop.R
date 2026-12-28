@@ -18,7 +18,7 @@
 #                 with the naxp in attribute "naxp"
 #
 # If naxp's representation changes, this file changes and nothing else does,
-# and the test that reads real naxp objects in `test-categorical_encoded.R`
+# and the test that reads real naxp objects in `test-category_codes.R`
 # says so.
 #
 # Only `encode()` and `decode()` need naxp itself, to parse text against a

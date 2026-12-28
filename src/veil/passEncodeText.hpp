@@ -120,7 +120,7 @@ inline void passEncodeText(Tree& tree, const DomainTable& domains)
         {
             throw std::runtime_error(
                 "veil: column `" + std::get<FieldPayload>(node.payload).name + "` holds text that has "
-                "not been encoded; encode it with `encode()` and a `categorical` or naxp domain.");
+                "not been encoded; encode it with `encode()` and a `category_domain` or naxp domain.");
         }
         throw std::runtime_error(
             "veil: a text value can only be compared with a category value.");

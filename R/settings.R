@@ -14,26 +14,16 @@ default_time_scale <- 0.25
 #' Settings for an analysis
 #'
 #' @description
-#' A `settings` object carries the choices an analysis needs that are not part
-#' of the question being asked: the overdispersion assumed, and the time scale
-#' the integration uses.
+#' A `settings` object carries the choice an analysis needs that is not part
+#' of the question being asked: the time scale the integration uses.
+#'
+#' The weight and the overdispersion are not settings. They decide what an
+#' analysis says, so every analysis takes them as arguments of its own, and
+#' neither has a default: see [aev()].
 #'
 #' Build one once and pass it wherever it is wanted. Analytic functions take it
 #' as a `settings` argument, and it is found among the arguments by its class,
 #' so it needs no name and no position.
-#'
-#' @section Overdispersion:
-#' Overdispersion, written \eqn{\Omega}, is defined by
-#' \deqn{\mathrm{Var}(\mathrm{A}w - \mathrm{E}w) = \Omega\,\mathbb{E}\,\mathrm{E}w^2}
-#' so it is the factor by which the variance of experience exceeds what
-#' independent deaths under a deterministic mortality would give. It is
-#' **required**, and has no default anywhere in **logmu**. Failing to allow for
-#' it does not make results neutral -- it understates uncertainty by
-#' \eqn{\sqrt\Omega} and selects overfitted models, so there is no safe value to
-#' assume on a user's behalf.
-#'
-#' Values between 2 and 3 are usual for pensions longevity work, with higher
-#' values making model selection more resistant to overfitting.
 #'
 #' @section Time scale:
 #' The time scale is the width of one numerical integration interval. It may be
@@ -63,7 +53,6 @@ default_time_scale <- 0.25
 #' Given directly to an analysis, either one replaces whichever of the two a
 #' `settings` object holds.
 #'
-#' @param overdispersion A single positive number. Required.
 #' @param time_scale The coarsest integration interval allowed, as a
 #'   `durationy` or a number of years. One of 1, 1/4, 1/12 or 1/60.
 #' @param time_scale_override The integration interval itself, in the same
@@ -75,21 +64,18 @@ default_time_scale <- 0.25
 #'
 #' `is_settings()` returns a scalar `logical`.
 #' @examples
-#' settings(overdispersion = 2)
+#' settings()
 #'
-#' settings(overdispersion = 2.5, time_scale = 1 / 12)
+#' settings(time_scale = 1 / 12)
 #'
 #' # A durationy says the same thing.
-#' settings(overdispersion = 2.5, time_scale = datey::durationy(1 / 12))
+#' settings(time_scale = datey::durationy(1 / 12))
 #'
-#' # Overdispersion is required.
-#' try(settings(time_scale = 1))
-#'
-#' # And the time scale must be one of the four.
-#' try(settings(overdispersion = 2, time_scale = 0.5))
+#' # The time scale must be one of the four.
+#' try(settings(time_scale = 0.5))
 #'
 #' # Exactly a year, whatever the objects in the run declare.
-#' settings(overdispersion = 2, time_scale_override = 1)
+#' settings(time_scale_override = 1)
 #' @name settings
 NULL
 
@@ -134,26 +120,23 @@ time_scale_clicks <- function(time_scale, what = "time_scale") {
   clicks
 }
 
-# Overdispersion is REQUIRED and has no default -- see the note in the
-# documentation above. `missing()` rather than a NULL default, so that the error
-# a user meets names the argument rather than complaining about a NULL later on.
+# Overdispersion is REQUIRED and has no default anywhere -- see the note in the
+# documentation of `aev()`. The result of `measure_overdispersion()` is taken
+# at its estimate, so a measured value can be handed on without unpicking it.
 check_overdispersion <- function(overdispersion) {
+  if (inherits(overdispersion, "overdispersion_measure")) {
+    overdispersion <- unclass(overdispersion)$overdispersion
+  }
   if (!is_single_pure_finite_numeric(overdispersion) || overdispersion <= 0) {
-    stop("`overdispersion` must be a single positive number.", call. = FALSE)
+    stop("`overdispersion` must be a single positive number, or the result of ",
+         "`measure_overdispersion()`.", call. = FALSE)
   }
   as.double(overdispersion)
 }
 
 #' @rdname settings
 #' @export
-settings <- function(overdispersion, time_scale = default_time_scale,
-                     time_scale_override = NULL) {
-  if (missing(overdispersion)) {
-    stop("`overdispersion` is required and has no default. ",
-         "Values between 2 and 3 are usual for pensions longevity work.",
-         call. = FALSE)
-  }
-
+settings <- function(time_scale = default_time_scale, time_scale_override = NULL) {
   # `missing()` BECAUSE `time_scale` HAS A DEFAULT: an override beside the
   # default is one choice, and an override beside a `time_scale` the user wrote
   # is two.
@@ -163,7 +146,6 @@ settings <- function(overdispersion, time_scale = default_time_scale,
 
   structure(
     list(
-      overdispersion = check_overdispersion(overdispersion),
       time_scale_clicks = step$clicks,
       time_scale_exact = step$exact
     ),
@@ -206,8 +188,7 @@ settings_time_scale <- function(x) datey::durationy(x$time_scale_clicks / unclas
 print.logmu_settings <- function(x, ...) {
   u <- unclass(x)
   cat("<settings>\n")
-  cat("  overdispersion: ", format(u$overdispersion), "\n", sep = "")
-  cat("  time scale:     ", step_text(u$time_scale_clicks),
+  cat("  time scale: ", step_text(u$time_scale_clicks),
       if (isTRUE(u$time_scale_exact)) " (override)" else "",
       "\n", sep = "")
   invisible(x)

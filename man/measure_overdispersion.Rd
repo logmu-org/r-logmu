@@ -8,8 +8,8 @@
 measure_overdispersion(
   exp_data,
   mortality,
+  weight,
   include = NULL,
-  weight = NULL,
   val_relevance = NULL,
   val_distance = NULL,
   breakdown = NULL,
@@ -29,11 +29,11 @@ measure_overdispersion(
 as in \code{\link[=aev]{aev()}}. Ordinarily the fitted mortality of the model you are
 checking.}
 
-\item{include}{An \code{include} naming the population. \code{NULL} means everybody.}
-
 \item{weight}{A pronoun expression for the weight \eqn{w}, or a \code{variable}.
-\code{NULL} means a weight of 1, i.e. a count of lives. The measure is the
+Required. Give \code{weight = 1} for a count of lives. The measure is the
 overdispersion for this weight.}
+
+\item{include}{An \code{include} naming the population. \code{NULL} means everybody.}
 
 \item{val_relevance, val_distance}{Two spellings of the relevance \eqn{r},
 as in \code{\link[=aev]{aev()}}. See \emph{Relevance}.}
@@ -45,7 +45,7 @@ cells. See \emph{Choosing the breakdown}.}
 produce \code{mortality}. Required. See \emph{The parameter count}.}
 
 \item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{time_scale} or
-\code{time_scale_override}. Any \code{overdispersion} it carries is not used.}
+\code{time_scale_override}.}
 
 \item{time_scale, time_scale_override}{The integration interval, as in
 \code{\link[=aev]{aev()}}. Give one or the other. Given directly, either replaces whichever
@@ -109,10 +109,10 @@ The cells are the elements of \code{breakdown}, and the choice matters:
 separate. Age cells cannot see a bad year, and calendar-year cells cannot
 see a poorly shaped age curve. Two breakdowns of the same data will give
 different measures.
-\item Cells that match a fitted model's own covariates carry no information. A
+\item Cells that match a fitted model's own variables carry no information. A
 model with a level for each sex makes A equal E in each sex, so cells by
 sex alone would have residuals of exactly zero. Useful cells cut across
-the covariates or are finer than them.
+the variables or are finer than them.
 \item The cells should not overlap. This is not checked.
 \item Each cell needs enough deaths. A cell with fewer than five \emph{effective
 expected deaths}, \eqn{E_c^2 / V_c}, draws a warning. For lives this is
@@ -133,7 +133,7 @@ so removes about one cell's worth of free variation. \code{parameter_count} is
 the number of parameters fitted \emph{to this data} to produce \code{mortality}:
 \itemize{
 \item 0 for a standard table or any other mortality with nothing fitted;
-\item \code{length(coef(f))} for \code{f$mortality} from \code{\link[=fit]{fit()}};
+\item \code{length(coef(f))} for \code{f$mortality} from \code{\link[=fit_model]{fit_model()}};
 \item in a layered fit, the parameters of the reference mortality as well, where
 it too was fitted to this data.
 }
@@ -167,9 +167,9 @@ set.seed(1)
 lives <- data.frame(
   birth = datey::datey(2015 - sample(60:85, 10000, replace = TRUE))
 )
-truth <- gompertz_mortality(log_mu_0 = -3.6, slope_t = 0)
+truth <- mortality_gompertz(log_mu_0 = -3.6, slope_t = 0)
 
-data <- simulate(
+data <- simulate_exp_data(
   truth,
   lives = lives,
   exp_start = datey::datey(2015),
@@ -180,6 +180,7 @@ data <- simulate(
 measure_overdispersion(
   data,
   truth,
-  breakdown = ages(60, 90, by = 2),
+  weight = 1,
+  breakdown = by_age(60, 90, width = 2),
   parameter_count = 0)
 }

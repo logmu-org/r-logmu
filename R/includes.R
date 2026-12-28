@@ -11,7 +11,7 @@ includes_class <- "includes"
 #' @description
 #' An `includes` is an optionally named list of [include]s. It is what the
 #' `breakdown` argument of an analysis takes, and it is what every plural
-#' constructor -- [bands()], [ages()], [durations()], [periods()] -- returns.
+#' constructor -- [by_value()], [by_age()], [by_duration()], [by_period()] -- returns.
 #'
 #' It is a separate type rather than an [include] with a length, because giving
 #' `include` a length would touch every working include path to buy generality
@@ -47,15 +47,15 @@ includes_class <- "includes"
 #' `names<-()` and `group_names<-()` return a new `includes`.
 #' @examples
 #' std <- includes(
-#'   ages(65, 95, by = 5),
-#'   periods(2000, 2020, by = 10)
+#'   by_age(65, 95, width = 5),
+#'   by_period(2000, 2020, width = 10)
 #' )
 #' std
 #' names(std)
 #' group_names(std)
 #'
 #' # Naming an includes argument renames the group of everything in it.
-#' includes(cohort = ages(65, 95, by = 15))
+#' includes(cohort = by_age(65, 95, width = 15))
 #' @name includes
 NULL
 
@@ -67,12 +67,24 @@ NULL
 # from the elements, so `names<-` below writes through rather than leaving the
 # two to drift. Incoming names are discarded first, so the result never depends
 # on what the caller's list happened to be carrying.
-new_includes <- function(items) {
+#
+# `disjoint` RECORDS THAT NO INDIVIDUAL CAN BE IN TWO ELEMENTS, and is set only
+# where that is proved by construction: by `by_category()` with its check on.
+# It is what lets `variables()` mark the terms disjoint without being told. The
+# attribute is absent rather than `FALSE` otherwise, so an `includes` that
+# claims nothing is identical however it was built. A subset or a relabelling
+# keeps it; joining with `includes()` drops it, since two exclusive sets say
+# nothing about each other.
+new_includes <- function(items, disjoint = FALSE) {
   items <- unname(items)
   named <- vapply(items, function(inc) name(inc) %||% "", character(1L))
   if (any(nzchar(named))) names(items) <- named
-  structure(items, class = includes_class)
+  out <- structure(items, class = includes_class)
+  if (isTRUE(disjoint)) attr(out, "disjoint") <- TRUE
+  out
 }
+
+is_disjoint_includes <- function(x) isTRUE(attr(x, "disjoint", exact = TRUE))
 
 # An include is immutable (`$<-` is blocked on every logmu_function), so a
 # relabel builds a new one rather than editing in place. An indicator is an
@@ -173,7 +185,8 @@ group_names.includes <- function(x) {
   items <- unname(unclass(x))
 
   if (is.null(value)) {
-    return(new_includes(lapply(items, relabel_include, name = NULL)))
+    return(new_includes(lapply(items, relabel_include, name = NULL),
+                        disjoint = is_disjoint_includes(x)))
   }
 
   value <- as.character(value)
@@ -186,7 +199,8 @@ group_names.includes <- function(x) {
   if (anyNA(value)) stop("`names` cannot be NA.", call. = FALSE)
   ensure_are_valid_names(value, "names")
 
-  new_includes(Map(function(inc, nm) relabel_include(inc, name = nm), items, value))
+  new_includes(Map(function(inc, nm) relabel_include(inc, name = nm), items, value),
+               disjoint = is_disjoint_includes(x))
 }
 
 #' @rdname includes
@@ -220,7 +234,8 @@ group_names.includes <- function(x) {
   if (anyNA(value)) stop("`group_names` cannot be NA.", call. = FALSE)
   ensure_are_valid_names(value, "group_names")
 
-  new_includes(Map(function(inc, nm) relabel_include(inc, group_name = nm), items, value))
+  new_includes(Map(function(inc, nm) relabel_include(inc, group_name = nm), items, value),
+               disjoint = is_disjoint_includes(x))
 }
 
 #' @rdname includes
@@ -231,7 +246,9 @@ length.includes <- function(x) length(unclass(x))
 #' @rdname includes
 #' @usage NULL
 #' @export
-`[.includes` <- function(x, i) new_includes(unclass(x)[i])
+`[.includes` <- function(x, i) {
+  new_includes(unclass(x)[i], disjoint = is_disjoint_includes(x) && !anyDuplicated(seq_along(unclass(x))[i]))
+}
 
 #' @rdname includes
 #' @usage NULL

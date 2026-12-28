@@ -169,8 +169,8 @@ test_that("labels from a breakdown reach the frame", {
   )
 
   result <- aev(data,
-                mortality      = mortality_const(log_mu = -4),
-                breakdown      = bands(.i$pension, thresholds = c(10000, 20000)),
+                mortality      = mortality_const(log_mu = -4), weight = 1,
+                breakdown      = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)),
                 overdispersion = 1)
 
   frame <- as.data.frame(result)

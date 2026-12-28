@@ -6,7 +6,7 @@
 \alias{print.model}
 \title{A proportional hazards mortality model}
 \usage{
-model(ref_mortality, covariates, name = NULL)
+model(ref_mortality, variables, name = NULL)
 
 is_model(x)
 
@@ -18,7 +18,7 @@ expression for \eqn{\log\mu^{\mathrm{ref}}}. Anything held fixed goes here
 -- a reference mortality is already an offset, so fixed effects need no
 feature of their own.}
 
-\item{covariates}{A \code{\link[=covariates]{covariates()}} object giving the \eqn{X} terms. The
+\item{variables}{A \code{\link[=variables]{variables()}} object giving the \eqn{X} terms. The
 coefficients belong to the fit; nothing here names or supplies one.}
 
 \item{name}{An optional name for this model: a single string that is not
@@ -37,8 +37,8 @@ control or invisible character such as a tab.}
 \description{
 A \code{model} is the right-hand side of
 \deqn{\log\mu = \log\mu^{\mathrm{ref}} + \sum_j \beta_j X^{(j)},}
-that is a reference mortality and the covariates whose coefficients
-\code{\link[=fit]{fit()}} estimates. It carries nothing else: the experience data, the
+that is a reference mortality and the variables whose coefficients
+\code{\link[=fit_model]{fit_model()}} estimates. It carries nothing else: the experience data, the
 \code{include}, the weight and the tolerance all belong to the fit, because every
 candidate model in a selection exercise shares them.
 
@@ -53,7 +53,7 @@ list handed to \code{compare_models()} wins over the model's own.
 \examples{
 age_shape <- variable(.x)
 model(
-  ref_mortality = gompertz_mortality(),
-  covariates    = covariates(male = .i$male, female = !.i$male) * age_shape
+  ref_mortality = mortality_gompertz(),
+  variables    = variables(male = .i$male, female = !.i$male) * age_shape
 )
 }

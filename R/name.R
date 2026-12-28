@@ -24,7 +24,7 @@
 #'
 #' @description
 #' Many **logmu** objects can carry a name of their own: a `mortality`, a
-#' [model()], an [include] or [indicator] and each term of a [covariates()].
+#' [model()], an [include] or [indicator] and each term of a [variables()].
 #' `name()` reads it and `name<-` sets or, with `NULL`, clears it. Where an
 #' object has one, the name is what **logmu** prints for it, so a reference
 #' mortality shows as `S4PMA` rather than as `<mortality_table>`, and a model
@@ -54,11 +54,11 @@
 #' base <- mortality_const(log_mu = -4, name = "flat")
 #' name(base)
 #'
-#' m <- model(ref_mortality = base, covariates = covariates(level = 1))
+#' m <- model(ref_mortality = base, variables = variables(level = 1))
 #' name(m) <- "one level"
 #' m
 #'
-#' std <- ages(65, 95, by = 15)
+#' std <- by_age(65, 95, width = 15)
 #' name(std[[1]])
 #' group_name(std[[1]])
 #' @name name

@@ -4,7 +4,7 @@
 \alias{time_scale}
 \alias{time_scale.default}
 \alias{time_scale.logmu_function}
-\alias{time_scale.covariates}
+\alias{time_scale.variables}
 \alias{time_scale.model}
 \alias{time_scale.base_table}
 \alias{time_scale.projection_table}
@@ -32,7 +32,7 @@ reads it.\tabular{ll}{
 
 
 The pronoun \code{.t} on its own declares 1 year. A \code{\link[=model]{model()}} declares the finest
-scale of its reference mortality and its covariates.
+scale of its reference mortality and its variables.
 
 \strong{logmu} assumes that data on a grid is smooth at the scale of that grid.
 The declared scale says where the data sits, not how smooth it is. A

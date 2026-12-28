@@ -7,13 +7,13 @@
 aev(
   exp_data,
   mortality,
+  weight,
+  overdispersion,
   include = NULL,
-  weight = NULL,
   val_relevance = NULL,
   val_distance = NULL,
   breakdown = NULL,
   settings = NULL,
-  overdispersion = NULL,
   time_scale = NULL,
   time_scale_override = NULL,
   threads = cpp_veil_default_threads()
@@ -24,10 +24,14 @@ aev(
 
 \item{mortality}{A pronoun expression for \eqn{\log\mu}, or a \code{mortality}.}
 
-\item{include}{An \code{include} naming the population. \code{NULL} means everybody.}
-
 \item{weight}{A pronoun expression for the weight \eqn{w}, or a \code{variable}.
-\code{NULL} means a weight of 1, i.e. a count of lives.}
+Required. Give \code{weight = 1} for a count of lives.}
+
+\item{overdispersion}{The overdispersion \eqn{\Omega}: a single positive
+number, or the result of \code{\link[=measure_overdispersion]{measure_overdispersion()}}. Required. See \emph{Weight
+and overdispersion}.}
+
+\item{include}{An \code{include} naming the population. \code{NULL} means everybody.}
 
 \item{val_relevance, val_distance}{Two spellings of the second weighting
 factor \eqn{s}, related by \eqn{d = -\log s}. Give one or the other. A
@@ -38,10 +42,8 @@ on a relevance}.}
 \item{breakdown}{An \code{include} or \code{\link[=includes]{includes()}} dividing the population into
 groups. \code{NULL} gives a single ungrouped result.}
 
-\item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{overdispersion} and
-\code{time_scale} or \code{time_scale_override}.}
-
-\item{overdispersion}{Given directly, this replaces the one in \code{settings}.}
+\item{settings}{A \code{\link[=settings]{settings()}} object supplying \code{time_scale} or
+\code{time_scale_override}.}
 
 \item{time_scale, time_scale_override}{The integration interval: \code{time_scale}
 is the coarsest allowed, and is refined to the scale \code{mortality} and the
@@ -78,11 +80,28 @@ disjoint and need not cover everybody: examining A/E on intersecting subsets
 is legitimate, and a record outside every element is simply absent.
 }
 
-\section{Overdispersion}{
+\section{Weight and overdispersion}{
 
-\code{overdispersion} is required, either directly or through \code{settings}. It
-scales \code{V}, and so scales every confidence interval and residual read from
-the result. There is no default: see \code{\link[=settings]{settings()}}.
+\code{weight} and \code{overdispersion} are both \strong{required}, here and in every other
+analysis in \strong{logmu}, and neither has a default. Together they decide what
+an analysis says, so they are stated each time and sit side by side.
+
+The weight \eqn{w} may be any non-negative quantity of the individual. A
+count of lives is \code{weight = 1}. A benefit amount is one other choice among
+many.
+
+Overdispersion, written \eqn{\Omega}, is defined by
+\deqn{\mathrm{Var}(\mathrm{A}w - \mathrm{E}w) = \Omega\,\mathbb{E}\,\mathrm{E}w^2}
+so it is the factor by which the variance of experience exceeds what
+independent deaths under a deterministic mortality would give. It scales
+\code{V}, and so scales every confidence interval and residual read from the
+result. Failing to allow for it does not make results neutral -- it
+understates uncertainty by \eqn{\sqrt\Omega} and selects overfitted models,
+so there is no safe value to assume on a user's behalf.
+
+Values between 2 and 3 are usual for pensions longevity work, with higher
+values making model selection more resistant to overfitting. The result of
+\code{\link[=measure_overdispersion]{measure_overdispersion()}} may be given as it is, and its estimate is used.
 }
 
 \section{Relevance and distance}{
@@ -164,14 +183,16 @@ data <- exp_data(
   exp_end   = datey::datey(2020)
 )
 
-basis <- settings(overdispersion = 2)
-
-aev(data, mortality = mortality_const(log_mu = -4), settings = basis)
+# By lives.
+aev(data, mortality = mortality_const(log_mu = -4), weight = 1, overdispersion = 2)
 
 # Weighted by pension, broken down by amount.
 aev(data,
-    mortality = mortality_const(log_mu = -4),
-    weight    = .i$pension,
-    breakdown = bands(.i$pension, thresholds = c(10000, 20000)),
-    settings  = basis)
+    mortality      = mortality_const(log_mu = -4),
+    weight         = .i$pension,
+    overdispersion = 2,
+    breakdown      = by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000)))
+
+# Both are required.
+try(aev(data, mortality = mortality_const(log_mu = -4)))
 }

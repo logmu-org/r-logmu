@@ -33,7 +33,7 @@
 #' - A number, date (`datey`) or duration (`durationy`) has `Min`, `Q1`,
 #' `Median`, `Mean`, `Q3`, `Max` and `Missing`. `Q1` and `Q3` are the lower and
 #' upper quartiles. All but the last ignore missing values.
-#' - An encoded category, whether from a [categorical()] or a naxp, has `Valid`,
+#' - An encoded category, whether from a [category_domain()] or a naxp, has `Valid`,
 #' `Invalid` (code 0), `Distinct` (the number of different valid values) and
 #' `Commonest`.
 #' - Text that has not been encoded is the same except that it has `Missing` in
@@ -69,7 +69,7 @@
 #'     E2R_start = datey::datey(rep(2015, 4)),
 #'     E2R_end   = datey::datey(c(2020, 2020, 2018, 2020)),
 #'     E2R_died  = c(FALSE, FALSE, TRUE, FALSE),
-#'     sex       = encode(c("F", "M", "M", NA), categorical(labels = c("F", "M"))),
+#'     sex       = encode(c("F", "M", "M", NA), category_domain(labels = c("F", "M"))),
 #'     pension   = c(9000, 4100, 12500, 700)
 #'   ),
 #'   exp_start = datey::datey(2015),
@@ -145,8 +145,8 @@ commonest_shown <- 5L
 
 # The figures for one column, as a named list with its kind as an attribute.
 summarise_column <- function(column) {
-  if (is_categorical_encoded(column)) {
-    codes <- categorical_codes(column)
+  if (is_category_codes(column)) {
+    codes <- category_domain_codes(column)
     column_domain <- domain(column)
     return(summarise_category(codes[codes != 0L], length(codes), "category", "Invalid",
                               function(codes) category_text(column_domain, codes)))

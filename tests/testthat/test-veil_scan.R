@@ -69,7 +69,7 @@ test_that("a character or factor column cannot be scanned; text must be encoded"
 
 # An encoded column is scanned as a category over its domain's own codes, which cross untouched.
 test_that("an encoded column scans as a category over its codes", {
-  sexes <- categorical(labels = c("female", "male"))
+  sexes <- category_domain(labels = c("female", "male"))
   res <- cpp_veil_scan(list(sex = encode(c("male", "female", "male"), sexes)))
   i <- which(res$names == "sex")
 
@@ -81,7 +81,7 @@ test_that("an encoded column scans as a category over its codes", {
 })
 
 test_that("a constant encoded column is seen to be constant", {
-  sexes <- categorical(labels = c("female", "male"))
+  sexes <- category_domain(labels = c("female", "male"))
   res <- cpp_veil_scan(list(sex = encode(c("male", "male"), sexes)))
   i <- which(res$names == "sex")
 
@@ -92,7 +92,7 @@ test_that("a constant encoded column is seen to be constant", {
 # Code 0 is a category's invalid value, so the scan counts it as missing, exactly as it does an
 # out-of-range datey. That is what stops `is.na()` on the column folding to false.
 test_that("code 0 in an encoded column is reported as missing", {
-  sexes <- categorical(labels = c("female", "male"))
+  sexes <- category_domain(labels = c("female", "male"))
   res <- cpp_veil_scan(list(sex = encode(c("male", NA, "female"), sexes)))
   i <- which(res$names == "sex")
 

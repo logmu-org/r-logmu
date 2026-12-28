@@ -9,7 +9,7 @@
 \alias{lib_mortality}
 \alias{lib_variation}
 \alias{lib_variable}
-\alias{lib_categorical_variable}
+\alias{lib_category}
 \alias{lib_indicator}
 \alias{lib_include}
 \title{Fetch an item from the library}
@@ -30,7 +30,7 @@ lib_variation(..., qualified_name = NULL, ns = NULL, name = NULL)
 
 lib_variable(..., qualified_name = NULL, ns = NULL, name = NULL)
 
-lib_categorical_variable(..., qualified_name = NULL, ns = NULL, name = NULL)
+lib_category(..., qualified_name = NULL, ns = NULL, name = NULL)
 
 lib_indicator(..., qualified_name = NULL, ns = NULL, name = NULL)
 

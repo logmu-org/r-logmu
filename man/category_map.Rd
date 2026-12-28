@@ -13,7 +13,7 @@ is_category_map(x)
 compose_maps(f, g, name = NULL)
 }
 \arguments{
-\item{keys}{The keys: a \code{naxp_encoded} or \code{categorical_encoded} vector. They
+\item{keys}{The keys: a \code{naxp_encoded} or \code{category_codes} vector. They
 must be unique and may not include code 0.}
 
 \item{values}{The value for each key.}
@@ -36,14 +36,14 @@ function.
 }
 \description{
 A \code{category_map} gives a value for every code of a naxp, such as a
-postcode, or of a \code{\link[=categorical]{categorical()}} domain. It is a function: a map \code{oac}
+postcode, or of a \code{\link[=category_domain]{category_domain()}} domain. It is a function: a map \code{oac}
 applied to postcodes is \code{oac(postcodes)}.
 
 \code{keys} lists the codes the map gives values for, as a \code{naxp_encoded} or
-\code{categorical_encoded} vector, usually made with \code{\link[=encode]{encode()}}; the map's source
+\code{category_codes} vector, usually made with \code{\link[=encode]{encode()}}; the map's source
 is their domain. \code{values} gives the value for each key, in the same order.
 It may be a logical, integer or double vector, a \code{naxp_encoded} or
-\code{categorical_encoded} vector, or a data frame of those to give a struct of
+\code{category_codes} vector, or a data frame of those to give a struct of
 named fields. Logical and integer values may not be \code{NA}. Field names must
 start with a letter, use only ASCII letters, digits and underscores, and
 have no consecutive or trailing underscores; they are case-sensitive.
@@ -53,7 +53,7 @@ map does not list. Code 0 is never itself a key. Its default depends on the
 type of the values:
 \itemize{
 \item a double gives \code{NaN};
-\item a \code{naxp_encoded} or \code{categorical_encoded} value gives code 0, which is
+\item a \code{naxp_encoded} or \code{category_codes} value gives code 0, which is
 invalid;
 \item a logical or an integer has no invalid value, so \code{undefined} must be
 given;
@@ -69,7 +69,7 @@ must keep the order: going up the source's order, the values may not go
 down the values' order. Invalid values take no part in the check.
 
 Applying a map to a vector of its source gives a vector of its values, or a
-data frame for a struct. A map from a \code{categorical} also accepts text or a
+data frame for a struct. A map from a \code{category_domain} also accepts text or a
 factor, which is encoded in its source. \code{f(g(x))} applies \code{g} and then \code{f}.
 To make a single map that does both, use \code{compose_maps(f, g)}, which needs
 the values of \code{g} to be in the source of \code{f}. The result keeps nothing of
@@ -78,16 +78,16 @@ the values of \code{g} to be in the source of \code{f}. The result keeps nothing
 \examples{
 # Socio-economic types 1 to 3, remapped into two clusters, with a third
 # cluster for types that are invalid or unlisted.
-types <- categorical(3, name = "types")
-clusters <- categorical(labels = c("low", "high", "unknown"), name = "clusters")
+types <- category_domain(3, name = "types")
+clusters <- category_domain(labels = c("low", "high", "unknown"), name = "clusters")
 to_cluster <- category_map(
-  keys = categorical_encoded(c(1, 2), types),
+  keys = category_codes(c(1, 2), types),
   values = encode(c("low", "high"), clusters),
   undefined = encode("unknown", clusters),
   name = "to_cluster"
 )
 to_cluster
-to_cluster(categorical_encoded(c(3, 0, 1), types))
+to_cluster(category_codes(c(3, 0, 1), types))
 
 # A weight for each cluster, with 1 where none applies.
 weight <- category_map(
@@ -95,17 +95,17 @@ weight <- category_map(
   values = c(1.1, 0.9, 1),
   undefined = 1
 )
-weight(to_cluster(categorical_encoded(c(3, 0, 1), types)))
+weight(to_cluster(category_codes(c(3, 0, 1), types)))
 
 # The same as a single map.
 type_weight <- compose_maps(weight, to_cluster)
-type_weight(categorical_encoded(c(3, 0, 1), types))
+type_weight(category_codes(c(3, 0, 1), types))
 
 # A struct of two fields. The logical field needs an explicit undefined.
 details <- category_map(
-  keys = categorical_encoded(c(1, 3), types),
+  keys = category_codes(c(1, 3), types),
   values = data.frame(weight = c(0.9, 1.2), flagged = c(FALSE, TRUE)),
   undefined = data.frame(weight = NaN, flagged = FALSE)
 )
-details(categorical_encoded(c(1, 2, 3), types))
+details(category_codes(c(1, 2, 3), types))
 }

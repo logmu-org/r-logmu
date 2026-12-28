@@ -2,19 +2,19 @@
 % Please edit documentation in R/projection_table.R
 \name{projection_table}
 \alias{projection_table}
-\alias{q_projection_table}
-\alias{log_mu_projection_table}
-\alias{as_q_projection_table}
-\alias{as_log_mu_projection_table}
+\alias{projection_table_q}
+\alias{projection_table_log_mu}
+\alias{as_projection_table_q}
+\alias{as_projection_table_log_mu}
 \title{Create a mortality projection table}
 \usage{
-q_projection_table(x_start, t_start, log_factor, name = NULL)
+projection_table_q(x_start, t_start, log_factor, name = NULL)
 
-log_mu_projection_table(x_start, t_start, log_factor, name = NULL)
+projection_table_log_mu(x_start, t_start, log_factor, name = NULL)
 
-as_q_projection_table(x)
+as_projection_table_q(x)
 
-as_log_mu_projection_table(x)
+as_projection_table_log_mu(x)
 }
 \arguments{
 \item{x_start, t_start}{The youngest age and earliest time of the grid.}
@@ -37,12 +37,12 @@ Adding it to a \code{\link[=base_table]{base_table()}} with \code{base + project
 \code{\link[=mortality_table]{mortality_table()}}.
 
 Only differences in \eqn{P} between periods matter. For a base table with
-\eqn{\log\mu^B_x}{log mu^B_x} as at \eqn{t_B}, a \code{log_mu_projection_table}
+\eqn{\log\mu^B_x}{log mu^B_x} as at \eqn{t_B}, a \code{projection_table_log_mu}
 gives
 
 \deqn{\log\mu_{xt} = \log\mu^B_x + P_{xt} - P_{x t_B}}{log mu_xt = log mu^B_x + P_xt - P_x,t_B}
 
-and a \code{q_projection_table} gives
+and a \code{projection_table_q} gives
 
 \deqn{q_{xt} = q^B_x \exp(P_{xt} - P_{x t_B})}{q_xt = q^B_x exp(P_xt - P_x,t_B)}
 
@@ -64,14 +64,14 @@ projection's ages and periods. Its terminal age is the base table's.
 The as-at date must lie within the projection's periods. The two grids
 need not line up.
 
-\code{as_q_projection_table()} and \code{as_log_mu_projection_table()} make a
+\code{as_projection_table_q()} and \code{as_projection_table_log_mu()} make a
 projection from a \code{\link[=mortality_table]{mortality_table()}} with the same grid, setting
 \eqn{P = \log q}{P = log q}, where \eqn{q = 1 - \exp(-\mu)}, and
 \eqn{P = \log\mu}{P = log mu} respectively.
 }
 \examples{
 base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9, -4.8), name = "base")
-improving <- log_mu_projection_table(
+improving <- projection_table_log_mu(
   x_start = 60,
   t_start = 2020,
   log_factor = outer(rep(1, 3), -0.02 * (0:10)),

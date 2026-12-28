@@ -306,7 +306,7 @@ test_that("a mortality table needs an exposure to be read over", {
 })
 
 test_that("an include is refused", {
-  expect_error(cpp_veil_eval(it_obj(age(65, 95)), cols), "cannot yet be lowered")
+  expect_error(cpp_veil_eval(it_obj(include_age(65, 95)), cols), "cannot yet be lowered")
 })
 
 test_that("a constant mortality is just a number, and does run", {

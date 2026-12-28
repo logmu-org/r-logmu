@@ -15,9 +15,9 @@
 #' @param expression A pronoun expression, optionally written as a `~` formula.
 #' @returns An `it_node`, the root of the parsed expression tree.
 #' @examples
-#' pronoun_expressions(.i$pension > 0)
-#' pronoun_expressions(~ .t - .b)
+#' parse_expression(.i$pension > 0)
+#' parse_expression(~ .t - .b)
 #' @export
-pronoun_expressions <- function(expression) {
+parse_expression <- function(expression) {
   it_capture(substitute(expression), parent.frame())
 }

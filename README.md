@@ -25,14 +25,14 @@ for postcode-based models, and performance at scale.
 
 The **logmu** feature set:
 
-- **Flexible mortality framework** incorporating time-based covariates
+- **Flexible mortality framework** incorporating time-based variables
   and arbitrary proportional hazards models.
 
 - **A/E analytics** including confidence intervals and residuals, with
   visualisation.
 
 - **Fit proportional hazards models** by maximum likelihood, select
-  between them by AIC, and cluster categorical covariates — all in a
+  between them by AIC, and cluster categorical variables — all in a
   single pipeline.
 
 - **Customisation** — weighting (e.g. amounts vs lives), statistical
@@ -53,13 +53,13 @@ A typical A/E analysis — data to charts — takes under 20 lines of R:
 ``` r
 # exp_data: experience dataset with fields sex (categorical) and pension (double)
 S4PMA <- mortality_table(...)
-S4PFA_110 <- mortality_table(...)
+S4PFA <- mortality_table(...)
 
-mortality <- mortality(if (.i$sex == "male") mort_m else mort_f)
-includes  <- aged(60, by = 5, to = 100) | periods(2010, by = 5, to = 2025)
+mortality <- mortality(if (.i$sex == "male") S4PMA else S4PFA)
+breakdown <- includes(by_age(60, 100, width = 5), by_period(2010, 2025, width = 5))
 
-by_lives   <- aev(exp_data, mortality, includes, weight = .i$pension > 0)
-by_amounts <- aev(exp_data, mortality, includes, weight = .i$pension)
+by_lives   <- aev(exp_data, mortality, weight = 1, overdispersion = 2, breakdown = breakdown)
+by_amounts <- aev(exp_data, mortality, weight = .i$pension, overdispersion = 2, breakdown = breakdown)
 
 plot(by_lives)
 plot(by_amounts)

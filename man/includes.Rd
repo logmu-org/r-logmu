@@ -46,7 +46,7 @@ Both labels may be replaced. \verb{names<-} takes exactly one name per include;
 \description{
 An \code{includes} is an optionally named list of \link{include}s. It is what the
 \code{breakdown} argument of an analysis takes, and it is what every plural
-constructor -- \code{\link[=bands]{bands()}}, \code{\link[=ages]{ages()}}, \code{\link[=durations]{durations()}}, \code{\link[=periods]{periods()}} -- returns.
+constructor -- \code{\link[=by_value]{by_value()}}, \code{\link[=by_age]{by_age()}}, \code{\link[=by_duration]{by_duration()}}, \code{\link[=by_period]{by_period()}} -- returns.
 
 It is a separate type rather than an \link{include} with a length, because giving
 \code{include} a length would touch every working include path to buy generality
@@ -63,13 +63,13 @@ breakdown as a partition.
 }
 \examples{
 std <- includes(
-  ages(65, 95, by = 5),
-  periods(2000, 2020, by = 10)
+  by_age(65, 95, width = 5),
+  by_period(2000, 2020, width = 10)
 )
 std
 names(std)
 group_names(std)
 
 # Naming an includes argument renames the group of everything in it.
-includes(cohort = ages(65, 95, by = 15))
+includes(cohort = by_age(65, 95, width = 15))
 }

@@ -21,7 +21,7 @@
 #' log-likelihood, where only `slope_x` materially matters, and it also serves
 #' as a reference mortality or as a simple model in its own right.
 #'
-#' Every parameter has a default, so `gompertz_mortality()` on its own gives a
+#' Every parameter has a default, so `mortality_gompertz()` on its own gives a
 #' broadly reasonable pensioner basis:
 #'
 #' \deqn{\log\mu_{xt} = -3.8 + 0.1\,(x - 75) - 0.01\,(t - 2020)}
@@ -55,16 +55,16 @@
 #' @returns A `mortality`.
 #' @examples
 #' # The default basis.
-#' log_mu(gompertz_mortality(), list(birth = datey::datey(1945)), datey::datey(2020))
+#' log_mu(mortality_gompertz(), list(birth = datey::datey(1945)), datey::datey(2020))
 #'
-#' m <- gompertz_mortality(
+#' m <- mortality_gompertz(
 #'   log_mu_0 = -4.6, slope_x = 0.10, x_0 = 70,
 #'   slope_t = -0.02, t_0 = 2020
 #' )
 #' # log mu at age 70 in 2020, for someone born in 1950:
 #' log_mu(m, list(birth = datey::datey(1950)), datey::datey(2020))
 #' @export
-gompertz_mortality <- function(
+mortality_gompertz <- function(
     log_mu_0 = -3.8,
     slope_x = 0.1,
     x_0 = 75,
@@ -115,7 +115,7 @@ gompertz_mortality <- function(
 # default_mortality -- the one logmu falls back on
 # ============================================================================
 #
-# DEFINED AS `gompertz_mortality()` RATHER THAN BY REPEATING ITS NUMBERS, so the
+# DEFINED AS `mortality_gompertz()` RATHER THAN BY REPEATING ITS NUMBERS, so the
 # two cannot drift apart: there is one set of parameters and this names it. What
 # a test has to pin is therefore not the agreement between them, which is
 # structural, but the VALUES themselves against the specification, so that
@@ -136,7 +136,7 @@ gompertz_mortality <- function(
 #'
 #' @details
 #' Its main use is as the test mortality that sets the \eqn{Z} scale of a
-#' log-likelihood, which is why [fit()] and [compare_models()] default
+#' log-likelihood, which is why [fit_model()] and [compare_models()] default
 #' `test_mortality` to it. Only `slope_x` materially matters there, so a single
 #' fixed choice is enough and a shared one is better than a good one: \eqn{Z} is
 #' the yardstick that makes a difference of one in the penalised log-likelihood
@@ -145,17 +145,17 @@ gompertz_mortality <- function(
 #'
 #' It takes no arguments deliberately. Vary it and it is no longer the default
 #' mortality but a Gompertz law of your own, which is what
-#' [gompertz_mortality()] is for.
+#' [mortality_gompertz()] is for.
 #'
 #' It is named `logmu default`, which is how it appears wherever a mortality is
-#' printed, as in the header of a [fit()] or a [compare_models()].
+#' printed, as in the header of a [fit_model()] or a [compare_models()].
 #'
 #' @returns A `mortality` named `logmu default`.
 #' @examples
-#' default_mortality()
-#' name(default_mortality())
+#' mortality_default()
+#' name(mortality_default())
 #'
 #' # It is exactly the no-argument Gompertz, given a name.
-#' identical(default_mortality(), gompertz_mortality(name = "logmu default"))
+#' identical(mortality_default(), mortality_gompertz(name = "logmu default"))
 #' @export
-default_mortality <- function() gompertz_mortality(name = "logmu default")
+mortality_default <- function() mortality_gompertz(name = "logmu default")

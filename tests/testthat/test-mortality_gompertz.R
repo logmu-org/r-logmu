@@ -4,7 +4,7 @@
 #
 # Copyright (c) Tim Gordon
 
-# `gompertz_mortality()` is stored in its COHORT form but specified in the
+# `mortality_gompertz()` is stored in its COHORT form but specified in the
 # age-period form, so the load-bearing question is whether the rewrite is
 # faithful. Two independent oracles answer it:
 #
@@ -22,7 +22,7 @@ x_0 <- 70
 slope_t <- -0.02
 t_0 <- 2020
 
-gompertz <- gompertz_mortality(
+gompertz <- mortality_gompertz(
   log_mu_0 = log_mu_0, slope_x = slope_x, x_0 = x_0,
   slope_t = slope_t, t_0 = t_0
 )
@@ -33,7 +33,7 @@ age_period_log_mu <- function(birth, t) {
   log_mu_0 + slope_x * (x - x_0) + slope_t * (as.numeric(t) - t_0)
 }
 
-test_that("gompertz_mortality() builds a mortality", {
+test_that("mortality_gompertz() builds a mortality", {
   expect_true(is_mortality(gompertz))
   expect_s3_class(gompertz, "mortality_expr")
 })
@@ -45,7 +45,7 @@ test_that("the defaults are the recorded standard basis", {
   # same five numbers, so each default is pinned by an independent arithmetic
   # statement. Between them the four fix all five: any change to `x_0` or `t_0`
   # moves the first, and the last two separate the slopes from each other.
-  standard <- gompertz_mortality()
+  standard <- mortality_gompertz()
 
   # Age 75 in 2020, so sitting on both origins.
   expect_equal(
@@ -104,14 +104,14 @@ test_that("each slope moves log mu in the right direction", {
 
 test_that("slopes that cancel leave an individual's log mu flat in time", {
   # slope_x + slope_t == 0, so ageing and improvement exactly offset.
-  flat <- gompertz_mortality(log_mu_0 = -4, slope_x = 0.1, x_0 = 70,
+  flat <- mortality_gompertz(log_mu_0 = -4, slope_x = 0.1, x_0 = 70,
                              slope_t = -0.1, t_0 = 2020)
   got <- log_mu(flat, list(birth = datey::datey(1950)), datey::datey(c(2000, 2020, 2040)))
   expect_equal(got, rep(-4, 3L))
 })
 
 test_that("x_0 and t_0 accept datey/durationy as well as numbers", {
-  as_objects <- gompertz_mortality(
+  as_objects <- mortality_gompertz(
     log_mu_0 = log_mu_0, slope_x = slope_x, x_0 = datey::durationy(x_0),
     slope_t = slope_t, t_0 = datey::datey(t_0)
   )
@@ -127,7 +127,7 @@ test_that("a gompertz splices into a pronoun expression", {
 })
 
 test_that("an optional name is carried", {
-  named <- gompertz_mortality(log_mu_0 = -4, slope_x = 0.1, x_0 = 70,
+  named <- mortality_gompertz(log_mu_0 = -4, slope_x = 0.1, x_0 = 70,
                               slope_t = -0.02, t_0 = 2020, name = "Test basis")
   # `exact = TRUE` matters: a `mortality_expr` is a list, so a partial match
   # would find its `names` attribute instead.
@@ -135,9 +135,9 @@ test_that("an optional name is carried", {
   expect_null(attr(gompertz, "name", exact = TRUE))
 })
 
-test_that("gompertz_mortality() rejects parameters it cannot use", {
+test_that("mortality_gompertz() rejects parameters it cannot use", {
   ok <- list(log_mu_0 = -4, slope_x = 0.1, x_0 = 70, slope_t = -0.02, t_0 = 2020)
-  bad <- function(...) do.call(gompertz_mortality, utils::modifyList(ok, list(...)))
+  bad <- function(...) do.call(mortality_gompertz, utils::modifyList(ok, list(...)))
 
   # Match the whole message, not just the parameter name: the name alone also
   # appears in the parser's own error, so it would pass with no check at all.
@@ -181,10 +181,10 @@ gompertz_E_exact <- function() {
 
 test_that("the engine agrees with the same law written age-period", {
   age_period <- mortality(-4.6 + 0.10 * (.x - 70) - 0.02 * (.t - 2020))
-  basis <- settings(overdispersion = 1, time_scale = 1 / 12)
+  basis <- settings(time_scale = 1 / 12)
 
-  from_gompertz <- aev(gompertz_data, mortality = gompertz, settings = basis)
-  from_expression <- aev(gompertz_data, mortality = age_period, settings = basis)
+  from_gompertz <- aev(gompertz_data, mortality = gompertz, weight = 1, overdispersion = 1, settings = basis)
+  from_expression <- aev(gompertz_data, mortality = age_period, weight = 1, overdispersion = 1, settings = basis)
 
   expect_equal(from_gompertz$A, from_expression$A)
   expect_equal(from_gompertz$E, from_expression$E, tolerance = 1e-12)
@@ -194,10 +194,10 @@ test_that("the engine agrees with the same law written age-period", {
 test_that("the engine converges to the closed-form integral", {
   exact <- gompertz_E_exact()
 
-  coarse <- aev(gompertz_data, mortality = gompertz,
-                settings = settings(overdispersion = 1, time_scale = 1 / 4))
-  fine <- aev(gompertz_data, mortality = gompertz,
-              settings = settings(overdispersion = 1, time_scale = 1 / 60))
+  coarse <- aev(gompertz_data, mortality = gompertz, weight = 1, overdispersion = 1,
+                settings = settings(time_scale = 1 / 4))
+  fine <- aev(gompertz_data, mortality = gompertz, weight = 1, overdispersion = 1,
+              settings = settings(time_scale = 1 / 60))
 
   expect_equal(fine$E, exact, tolerance = 1e-5)
 
@@ -205,16 +205,16 @@ test_that("the engine converges to the closed-form integral", {
   expect_lt(abs(fine$E - exact), abs(coarse$E - exact))
 })
 
-# ---- default_mortality -----------------------------------------------------
+# ---- mortality_default -----------------------------------------------------
 
-test_that("default_mortality() is the no-argument Gompertz, named", {
-  expect_true(is_mortality(default_mortality()))
-  expect_identical(default_mortality(), gompertz_mortality(name = "logmu default"))
-  expect_identical(name(default_mortality()), "logmu default")
-  expect_identical(length(formals(default_mortality)), 0L)
+test_that("mortality_default() is the no-argument Gompertz, named", {
+  expect_true(is_mortality(mortality_default()))
+  expect_identical(mortality_default(), mortality_gompertz(name = "logmu default"))
+  expect_identical(name(mortality_default()), "logmu default")
+  expect_identical(length(formals(mortality_default)), 0L)
 })
 
-test_that("default_mortality() is the law the specification names", {
+test_that("mortality_default() is the law the specification names", {
   # THE VALUES, NOT THE ROUTE. Being the no-argument Gompertz is structural and
   # cannot break; what CAN break is somebody changing those five defaults, which
   # would move the default mortality silently and with it the Z scale of every
@@ -222,7 +222,7 @@ test_that("default_mortality() is the law the specification names", {
   #
   #     log mu = -3.8 + 0.1 (x - 75) - 0.01 (t - 2020)
   at <- function(birth, t) {
-    log_mu(default_mortality(), list(birth = datey::datey(birth)), datey::datey(t))
+    log_mu(mortality_default(), list(birth = datey::datey(birth)), datey::datey(t))
   }
 
   expect_equal(at(1945, 2020), -3.8)                 # x = 75, t = 2020

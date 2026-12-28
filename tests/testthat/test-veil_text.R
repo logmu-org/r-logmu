@@ -12,9 +12,9 @@
 # to the tree; `aev()` shows that the answer is right. A tree assertion alone would pass if the codes
 # were consistent but meant the wrong categories.
 
-sexes <- categorical(labels = c("female", "male"), name = "sex")
-schemes <- categorical(labels = c("A", "B"))
-bands <- categorical(labels = c("low", "unknown", "mid", "high"), sorted_codes = c(1, 3, 4, 2))
+sexes <- category_domain(labels = c("female", "male"), name = "sex")
+schemes <- category_domain(labels = c("A", "B"))
+bands <- category_domain(labels = c("low", "unknown", "mid", "high"), sorted_codes = c(1, 3, 4, 2))
 
 cols <- list(
   birth  = datey::datey(1960),
@@ -58,8 +58,8 @@ test_that("`%in%` encodes every element of its set", {
 })
 
 test_that("an unlabelled domain reads a code written as plain digits", {
-  types <- categorical(60)
-  numbered <- list(birth = cols$birth, type = categorical_encoded(12, types))
+  types <- category_domain(60)
+  numbered <- list(birth = cols$birth, type = category_codes(12, types))
 
   expect_equal(lit_values(cpp_veil_prepare(it_ast(~ .i$type == "12"), numbered)), "12")
   expect_error(cpp_veil_prepare(it_ast(~ .i$type == "012"), numbered), "not a category")
@@ -104,7 +104,7 @@ test_that("categories from different domains do not compare", {
 # Domains are equal by content, so two columns encoded with separately built but identical domains
 # are in the same domain and compare.
 test_that("domains equal in content are one domain", {
-  again <- categorical(labels = c("female", "male"), name = "spouse_sex")
+  again <- category_domain(labels = c("female", "male"), name = "spouse_sex")
   two <- c(cols, list(spouse = encode("female", again)))
   expect_equal(root_type(cpp_veil_prepare(it_ast(~ .i$sex == .i$spouse), two)), "bool")
 })
@@ -182,17 +182,19 @@ test_that("is.na() on a column with no code 0 folds to false", {
 })
 
 test_that("a column holding a value outside its domain is refused", {
-  broken <- structure(5L, domain = sexes, class = "categorical_encoded")
+  broken <- structure(5L, domain = sexes, class = "category_codes")
   expect_error(cpp_veil_eval(it_ast(~ .i$sex == "male"), list(birth = cols$birth, sex = broken)),
                "not a code of its domain")
 })
 
 # ---- end to end over experience data ---------------------------------------
 
-basis <- settings(overdispersion = 1)
+basis <- settings()
 flat <- mortality_const(log_mu = -4)
 
-exposure_of <- function(data, ...) unclass(aev(data, mortality = flat, settings = basis, ...))$E
+exposure_of <- function(data, ...) {
+  unclass(aev(data, mortality = flat, overdispersion = 1, settings = basis, ...))$E
+}
 
 exp_one_column <- function(sex) {
   exp_data(
@@ -211,24 +213,24 @@ exp_one_column <- function(sex) {
 test_that("an include on an encoded column splits the exposure exactly", {
   data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
-  male <- exposure_of(data, include = include(.i$sex == "male"))
-  female <- exposure_of(data, include = include(.i$sex == "female"))
+  male <- exposure_of(data, weight = 1, include = include(.i$sex == "male"))
+  female <- exposure_of(data, weight = 1, include = include(.i$sex == "female"))
 
   expect_gt(male, 0)
   expect_gt(female, 0)
-  expect_equal(male + female, exposure_of(data))
+  expect_equal(male + female, exposure_of(data, weight = 1))
 })
 
 test_that("`!=` is the complement of `==` over an encoded column", {
   data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
-  expect_equal(exposure_of(data, include = include(.i$sex != "male")),
-               exposure_of(data, include = include(.i$sex == "female")))
+  expect_equal(exposure_of(data, weight = 1, include = include(.i$sex != "male")),
+               exposure_of(data, weight = 1, include = include(.i$sex == "female")))
 })
 
 test_that("a category that no record holds gives an empty result rather than an error", {
   data <- exp_one_column(encode(c("male", "male", "male"), sexes))
-  result <- aev(data, mortality = flat, include = include(.i$sex == "female"), settings = basis)
+  result <- aev(data, mortality = flat, weight = 1, overdispersion = 1, include = include(.i$sex == "female"), settings = basis)
 
   expect_equal(unclass(result)$A, 0)
   expect_equal(unclass(result)$E, 0)
@@ -237,8 +239,8 @@ test_that("a category that no record holds gives an empty result rather than an 
 test_that("`%in%` over every category takes the whole population", {
   data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
-  expect_equal(exposure_of(data, include = include(.i$sex %in% c("male", "female"))),
-               exposure_of(data))
+  expect_equal(exposure_of(data, weight = 1, include = include(.i$sex %in% c("male", "female"))),
+               exposure_of(data, weight = 1))
 })
 
 # The select run rather than merely typed. Both rows are male and both spouses female, so the select
@@ -269,7 +271,7 @@ test_that("a category comparison works as a weight as well as a gate", {
   data <- exp_one_column(encode(c("male", "female", "male"), sexes))
 
   expect_equal(exposure_of(data, weight = .i$sex == "male"),
-               exposure_of(data, include = include(.i$sex == "male")))
+               exposure_of(data, weight = 1, include = include(.i$sex == "male")))
 })
 
 # An invalid value is neither male nor female, so it falls in neither group, and `is.na()` picks it
@@ -277,20 +279,20 @@ test_that("a category comparison works as a weight as well as a gate", {
 test_that("an invalid value is in no category's group, and is.na() finds it", {
   data <- exp_one_column(encode(c("male", NA, "male"), sexes))
 
-  male <- exposure_of(data, include = include(.i$sex == "male"))
-  female <- exposure_of(data, include = include(.i$sex == "female"))
-  invalid <- exposure_of(data, include = include(is.na(.i$sex)))
+  male <- exposure_of(data, weight = 1, include = include(.i$sex == "male"))
+  female <- exposure_of(data, weight = 1, include = include(.i$sex == "female"))
+  invalid <- exposure_of(data, weight = 1, include = include(is.na(.i$sex)))
 
   expect_equal(female, 0)
   expect_gt(invalid, 0)
-  expect_equal(male + invalid, exposure_of(data))
+  expect_equal(male + invalid, exposure_of(data, weight = 1))
 })
 
 test_that("an unencoded text column does not stop a calculation that does not read it", {
   data <- exp_one_column(c("male", "female", "male"))
 
-  expect_gt(exposure_of(data), 0)
-  expect_error(exposure_of(data, include = include(.i$sex == "male")), "has not been encoded")
+  expect_gt(exposure_of(data, weight = 1), 0)
+  expect_error(exposure_of(data, weight = 1, include = include(.i$sex == "male")), "has not been encoded")
 })
 
 # ---- naxp ------------------------------------------------------------------

@@ -53,7 +53,7 @@ test_that("fields and time use are reported", {
 })
 
 test_that("`if` selects per individual, over a whole population at once", {
-  # THIS IS WHAT `simulate()` LEANS ON: `.i` holding many individuals, and a
+  # THIS IS WHAT `simulate_exp_data()` LEANS ON: `.i` holding many individuals, and a
   # sex-switched mortality evaluated over all of them in one call. It used to
   # take `isTRUE()` of the condition, which picked the else branch for every
   # vector condition and was only ever right for one individual at a time.
@@ -83,7 +83,7 @@ test_that("reserved fields and bad pronouns are rejected", {
   expect_error(it_build_ast(quote(.i$E2R_died)), "reserved field")
 
   # THE PREFIX AND THE COUNT ARE WHAT IS RESERVED, case-insensitively, as
-  # `exp_data()` recognises them: a column only `simulate()` knows about, one
+  # `exp_data()` recognises them: a column only `simulate_exp_data()` knows about, one
   # that does not exist yet, and the record count in any casing.
   expect_error(it_build_ast(quote(.i$E2R_cap)), "names beginning `E2R_` are reserved (case insensitive)", fixed = TRUE)
   expect_error(it_build_ast(quote(.i$E2R_anything)), "reserved field")
@@ -114,11 +114,11 @@ test_that("datey literals fold and keep their type", {
 
 test_that("the public entry handles bare expressions and formulas", {
   expect_equal(
-    it_deparse(pronoun_expressions(.i$pension > 0)),
+    it_deparse(parse_expression(.i$pension > 0)),
     "(.i$pension > 0)"
   )
   expect_equal(
-    it_deparse(pronoun_expressions(~ .t - .b)),
+    it_deparse(parse_expression(~ .t - .b)),
     "(.t - .i$birth)"
   )
 })

@@ -66,8 +66,8 @@ joining or leaving. Every record counts once, whatever its \code{count}.
 }
 \examples{
 lives <- data.frame(birth = datey::datey(seq(1930, 1950, length.out = 2000)))
-data <- simulate(
-  default_mortality(),
+data <- simulate_exp_data(
+  mortality_default(),
   lives = lives,
   exp_start = datey::datey(2015),
   exp_end = datey::datey(2020),

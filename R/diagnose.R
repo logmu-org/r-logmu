@@ -47,19 +47,20 @@ diagnosis_class <- "diagnosis"
 #'   labelled by its model's `name` where it has one and `fit` otherwise.
 #' @param breakdown An `include`, an [includes()], a list of either, or `NULL`.
 #'   See *Breakdowns*.
+#' @param weight,overdispersion As in [aev()]. Each defaults to the fit's own,
+#'   which is why neither is required here. Give `weight = 1` for lives.
 #' @param include The population. Defaults to the one the fit was run over.
-#' @param weight,val_relevance,val_distance Pronoun expressions, as in [aev()].
-#'   Each defaults to what the fit was run with; give `NULL` to run without.
-#' @param settings,overdispersion,time_scale,time_scale_override As in
-#'   [aev()]. The overdispersion defaults to the fit's own, and the integration
-#'   interval to the one the fit used.
+#' @param val_relevance,val_distance Pronoun expressions, as in [aev()]. Each
+#'   defaults to what the fit was run with; give `NULL` to run without.
+#' @param settings,time_scale,time_scale_override As in [aev()]. The
+#'   integration interval defaults to the one the fit used.
 #' @param threads The number of worker threads.
 #' @param ... For `plot()`, passed to [autoplot.aev()] for every chart, except
 #'   `title` and `subtitle`, which name the candidate and the breakdown.
 #' @returns
 #' `diagnose()` returns a `diagnosis`, whose fields are `candidates` (one entry
 #' per converged candidate, best first, each holding `summary` -- the
-#' [summary()][fit] of its fit -- and `aev`, a list of one [aev()] per
+#' [summary()][fit_model] of its fit -- and `aev`, a list of one [aev()] per
 #' breakdown), `breakdowns` (the breakdown labels), `labels` (the include and
 #' weight the diagnostics were run with, as text), `overdispersion`, and
 #' `pv_impact`, which is `NULL` until present-value impacts exist.
@@ -71,7 +72,7 @@ diagnosis_class <- "diagnosis"
 #'     birth     = datey::datey(c(1945, 1950, 1955, 1940, 1948, 1952, 1938, 1960, 1943)),
 #'     male      = c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE),
 #'     sex       = encode(c("m", "f", "m", "f", "m", "m", "f", "m", "f"),
-#'                        categorical(labels = c("f", "m"))),
+#'                        category_domain(labels = c("f", "m"))),
 #'     E2R_start = datey::datey(rep(2015, 9)),
 #'     E2R_end   = datey::datey(c(2020, 2018, 2020, 2019, 2020, 2020, 2020, 2017, 2020)),
 #'     E2R_died  = c(TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE)
@@ -80,16 +81,18 @@ diagnosis_class <- "diagnosis"
 #'   exp_end   = datey::datey(2020)
 #' )
 #'
-#' reference <- gompertz_mortality(slope_t = 0)
+#' reference <- mortality_gompertz(slope_t = 0)
 #' comparison <- compare_models(
 #'   data,
-#'   list(level = model(reference, covariates(level = 1)),
-#'        sex   = model(reference, covariates(male = .i$male, female = !.i$male))),
-#'   overdispersion = 1
+#'   list(level = model(reference, variables(level = 1)),
+#'        sex   = model(reference, variables(male = .i$male, female = !.i$male))),
+#'   weight = 1, overdispersion = 1
 #' )
 #'
-#' d <- diagnose(data, comparison,
-#'               breakdown = list(sex = categories(.i$sex, "m", "f"), age = ages(55, 85, by = 15)))
+#' d <- diagnose(
+#'   data, comparison,
+#'   breakdown = list(sex = by_category(.i$sex, "m", "f"), age = by_age(55, 85, width = 15))
+#' )
 #' d
 #' @name diagnose
 NULL
@@ -99,12 +102,12 @@ NULL
 diagnose <- function(exp_data,
                      x,
                      breakdown = NULL,
-                     include,
                      weight,
+                     overdispersion = NULL,
+                     include,
                      val_relevance,
                      val_distance,
                      settings = NULL,
-                     overdispersion = NULL,
                      time_scale = NULL,
                      time_scale_override = NULL,
                      threads = cpp_veil_default_threads()) {
@@ -122,7 +125,8 @@ diagnose <- function(exp_data,
   given <- function(expr, absent, default) {
     if (absent) default else aev_optional_ast(expr, FALSE, caller)
   }
-  weight_ast <- given(substitute(weight), missing(weight), defaults$weight)
+  weight_ast <- if (missing(weight)) defaults$weight
+                else required_weight_ast(substitute(weight), caller)
   relevance_ast <- given(substitute(val_relevance), missing(val_relevance),
                           defaults$val_relevance)
   distance_ast <- given(substitute(val_distance), missing(val_distance), defaults$val_distance)
@@ -207,8 +211,8 @@ diagnose_fits <- function(x) {
 }
 
 # `resolve_settings()` with the fit's own values as the last resort: the call
-# wins, then a `settings`, then what the fit was run with. `overdispersion` is
-# never absent here, because a fit cannot exist without one.
+# wins, then what the fit was run with. `overdispersion` is never absent here,
+# because a fit cannot exist without one.
 #
 # THE FIT'S OWN STEP IS EXACT. It is the step the fit actually used, already
 # refined to what its objects declare, so the diagnostics of a fit run under a
@@ -217,7 +221,7 @@ diagnose_settings <- function(settings, overdispersion, time_scale, time_scale_o
                               fit_overdispersion, fit_clicks) {
   if (!is.null(settings)) ensure_is_settings(settings)
 
-  overdispersion <- overdispersion %||% settings$overdispersion %||% fit_overdispersion
+  overdispersion <- overdispersion %||% fit_overdispersion
 
   step <- resolve_step(settings, time_scale, time_scale_override,
                        fallback = list(clicks = fit_clicks, exact = TRUE))

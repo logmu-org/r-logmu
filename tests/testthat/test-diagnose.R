@@ -10,10 +10,10 @@
 # with the same arguments, because both build the same plan.
 
 reference <- mortality_const(log_mu = -4)
-basis <- settings(overdispersion = 1)
+basis <- settings()
 
 # Text reaches the engine encoded, with its categories declared.
-groups <- categorical(labels = c("a", "b", "c"))
+groups <- category_domain(labels = c("a", "b", "c"))
 
 group_data <- exp_data(
   list(
@@ -28,15 +28,15 @@ group_data <- exp_data(
   exp_end   = datey::datey(2020)
 )
 
-level_model <- model(reference, covariates(level = 1))
-group_model <- model(reference, covariates(a = .i$group == "a", b = .i$group == "b",
+level_model <- model(reference, variables(level = 1))
+group_model <- model(reference, variables(a = .i$group == "a", b = .i$group == "b",
                                            c = .i$group == "c"))
 
-by_group <- categories(.i$group, "a", "b", "c")
-by_amount <- bands(.i$pension, thresholds = c(10000, 20000))
+by_group <- by_category(.i$group, "a", "b", "c")
+by_amount <- by_value(.i$pension, -Inf, Inf, thresholds = c(10000, 20000))
 
 test_that("a lone fit is diagnosed as one candidate over one ungrouped A/E", {
-  f <- fit(group_data, level_model, settings = basis)
+  f <- fit_model(group_data, level_model, weight = 1, overdispersion = 1, settings = basis)
   d <- diagnose(group_data, f)
 
   expect_true(is_diagnosis(d))
@@ -46,12 +46,12 @@ test_that("a lone fit is diagnosed as one candidate over one ungrouped A/E", {
   expect_null(d$pv_impact)
 
   # THE ORACLE: the same A/E asked for directly.
-  direct <- aev(group_data, mortality = f$mortality, settings = basis)
+  direct <- aev(group_data, mortality = f$mortality, weight = 1, overdispersion = 1, settings = basis)
   expect_identical(d$candidates$fit$aev$all, direct)
 })
 
 test_that("every converged candidate is diagnosed, best first, on every breakdown", {
-  comparison <- compare_models(group_data, list(level = level_model, group = group_model),
+  comparison <- compare_models(group_data, list(level = level_model, group = group_model), weight = 1, overdispersion = 1,
                                settings = basis)
   d <- diagnose(group_data, comparison, breakdown = list(group = by_group, amount = by_amount))
 
@@ -64,12 +64,12 @@ test_that("every converged candidate is diagnosed, best first, on every breakdow
     expect_identical(names(candidate$aev), c("group", "amount"))
     expect_identical(
       candidate$aev$group,
-      aev(group_data, mortality = comparison$fits[[label]]$mortality, breakdown = by_group,
+      aev(group_data, mortality = comparison$fits[[label]]$mortality, weight = 1, overdispersion = 1, breakdown = by_group,
           settings = basis)
     )
     expect_identical(
       candidate$aev$amount,
-      aev(group_data, mortality = comparison$fits[[label]]$mortality, breakdown = by_amount,
+      aev(group_data, mortality = comparison$fits[[label]]$mortality, weight = 1, overdispersion = 1, breakdown = by_amount,
           settings = basis)
     )
   }
@@ -79,7 +79,7 @@ test_that("every converged candidate is diagnosed, best first, on every breakdow
 })
 
 test_that("the whole diagnosis is one pass over the data", {
-  comparison <- compare_models(group_data, list(level = level_model, group = group_model),
+  comparison <- compare_models(group_data, list(level = level_model, group = group_model), weight = 1, overdispersion = 1,
                                settings = basis)
   runs <- 0L
   original <- cpp_veil_run
@@ -96,7 +96,7 @@ test_that("the whole diagnosis is one pass over the data", {
 })
 
 test_that("the fit's own include, weight and overdispersion are the defaults", {
-  f <- fit(group_data, level_model, include = include(.i$group != "c"),
+  f <- fit_model(group_data, level_model, include = include(.i$group != "c"),
            weight = .i$pension, overdispersion = 2.5)
   d <- diagnose(group_data, f, breakdown = by_group)
 
@@ -109,15 +109,16 @@ test_that("the fit's own include, weight and overdispersion are the defaults", {
         weight = .i$pension, breakdown = by_group, overdispersion = 2.5)
   )
 
-  # GIVEN AS NULL MEANS NONE, which `missing()` tells apart from not given.
-  lives <- diagnose(group_data, f, breakdown = by_group, weight = NULL, include = NULL,
+  # GIVEN IN THE CALL REPLACES THE FIT'S OWN, which `missing()` tells apart from
+  # not given. Lives is `weight = 1`, as everywhere.
+  lives <- diagnose(group_data, f, breakdown = by_group, weight = 1, include = NULL,
                     overdispersion = 1)
   expect_identical(lives$labels$weight, "lives")
   expect_identical(lives$labels$include, "all records")
   expect_identical(lives$overdispersion, 1)
   expect_identical(
     lives$candidates$fit$aev[[1L]],
-    aev(group_data, mortality = f$mortality, breakdown = by_group, overdispersion = 1)
+    aev(group_data, mortality = f$mortality, weight = 1, breakdown = by_group, overdispersion = 1)
   )
   expect_false(identical(lives$candidates$fit$aev[[1L]], d$candidates$fit$aev[[1L]]))
 
@@ -127,7 +128,7 @@ test_that("the fit's own include, weight and overdispersion are the defaults", {
 })
 
 test_that("breakdowns are labelled by name, else by what was written", {
-  f <- fit(group_data, level_model, settings = basis)
+  f <- fit_model(group_data, level_model, weight = 1, overdispersion = 1, settings = basis)
 
   expect_identical(diagnose(group_data, f, breakdown = by_group)$breakdowns, "by_group")
   expect_identical(diagnose(group_data, f, breakdown = list(by_group, by_amount))$breakdowns,
@@ -135,28 +136,28 @@ test_that("breakdowns are labelled by name, else by what was written", {
   expect_identical(diagnose(group_data, f, breakdown = list(g = by_group, by_amount))$breakdowns,
                    c("g", "by_amount"))
   expect_identical(
-    diagnose(group_data, f, breakdown = categories(.i$group, "a", "b"))$breakdowns,
-    'categories(.i$group, "a", "b")'
+    diagnose(group_data, f, breakdown = by_category(.i$group, "a", "b"))$breakdowns,
+    'by_category(.i$group, "a", "b")'
   )
   expect_error(diagnose(group_data, f, breakdown = 3), "must be an `include`")
 })
 
 test_that("a failed candidate is left out, and nothing at all is an error", {
-  broken <- model(reference, covariates(a = .i$group == "a", also_a = .i$group == "a"))
+  broken <- model(reference, variables(a = .i$group == "a", also_a = .i$group == "a"))
   comparison <- suppressWarnings(
-    compare_models(group_data, list(level = level_model, broken = broken), settings = basis)
+    compare_models(group_data, list(level = level_model, broken = broken), weight = 1, overdispersion = 1, settings = basis)
   )
   d <- diagnose(group_data, comparison)
   expect_identical(names(d$candidates), "level")
 
-  nothing <- suppressWarnings(compare_models(group_data, list(broken = broken), settings = basis))
+  nothing <- suppressWarnings(compare_models(group_data, list(broken = broken), weight = 1, overdispersion = 1, settings = basis))
   expect_error(diagnose(group_data, nothing), "No candidate")
   expect_error(diagnose(group_data, level_model), "must be a `fit` or a `model_comparison`")
   expect_error(diagnose(group_data), "`x` is required")
 })
 
 test_that("a diagnosis prints each candidate's tables and each A/E", {
-  comparison <- compare_models(group_data, list(level = level_model, group = group_model),
+  comparison <- compare_models(group_data, list(level = level_model, group = group_model), weight = 1, overdispersion = 1,
                                settings = basis)
   d <- diagnose(group_data, comparison, breakdown = list(group = by_group))
   printed <- capture.output(print(d))
@@ -171,7 +172,7 @@ test_that("a diagnosis prints each candidate's tables and each A/E", {
 })
 
 test_that("plot() draws one chart per candidate per breakdown, in a grid", {
-  comparison <- compare_models(group_data, list(level = level_model, group = group_model),
+  comparison <- compare_models(group_data, list(level = level_model, group = group_model), weight = 1, overdispersion = 1,
                                settings = basis)
   d <- diagnose(group_data, comparison, breakdown = list(group = by_group, amount = by_amount))
 
@@ -195,8 +196,8 @@ test_that("plot() draws one chart per candidate per breakdown, in a grid", {
 })
 
 test_that("a lone fit of a named model is labelled by that name", {
-  named <- model(reference, covariates(level = 1), name = "flat level")
-  f <- fit(group_data, named, settings = basis)
+  named <- model(reference, variables(level = 1), name = "flat level")
+  f <- fit_model(group_data, named, weight = 1, overdispersion = 1, settings = basis)
   d <- diagnose(group_data, f)
   expect_identical(names(d$candidates), "flat level")
   expect_identical(d$candidates[["flat level"]]$summary, summary(f))

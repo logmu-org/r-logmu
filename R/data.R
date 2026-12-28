@@ -171,7 +171,7 @@ as_at <- function(x) {
 #' @param as_at The 'as at' date of the valuation data.
 #' @param on_unreadable What to do about columns whose type **logmu** cannot
 #' read (anything other than `double`, `integer`, `logical`, `character`,
-#' `factor`, `datey`, `durationy`, `categorical_encoded` or `naxp_encoded`):
+#' `factor`, `datey`, `durationy`, `category_codes` or `naxp_encoded`):
 #' `"error"` (the default) rejects them,
 #' `"warn"` keeps them with a warning, and `"ignore"` keeps them silently. The
 #' special columns (`birth`, the `E2R_*` columns, `count`, `identity`) are always
@@ -539,8 +539,8 @@ check_identity_is_valid <- function(identity) {
   } else if (is_pure_text(identity) || is.factor(identity)) {
     text <- as.character(identity)
     is.na(text) | !nzchar(trimws(text))
-  } else if (is_categorical_encoded(identity)) {
-    categorical_codes(identity) == 0L
+  } else if (is_category_codes(identity)) {
+    category_domain_codes(identity) == 0L
   } else if (is_naxp_encoded(identity)) {
     naxp_codes(identity) == 0
   } else {
@@ -553,8 +553,8 @@ check_identity_is_valid <- function(identity) {
 # The people as 1, 2, 3 and so on in order of appearance. Values that differ are
 # different people: nothing is tidied up or matched.
 person_codes <- function(identity) {
-  if (is_categorical_encoded(identity)) {
-    identity <- categorical_codes(identity)
+  if (is_category_codes(identity)) {
+    identity <- category_domain_codes(identity)
   } else if (is_naxp_encoded(identity)) {
     identity <- naxp_codes(identity)
   } else if (is.factor(identity)) {
@@ -668,7 +668,7 @@ check_column_is_valid <- function(columns, col_name) {
 
 # The column types logmu can read.
 logmu_readable_types <- c("double", "integer", "logical", "character",
-                          "factor", "datey", "durationy", "categorical_encoded",
+                          "factor", "datey", "durationy", "category_codes",
                           "naxp_encoded")
 
 is_logmu_readable <- function(column) {
@@ -678,7 +678,7 @@ is_logmu_readable <- function(column) {
     is.factor(column) ||
     datey::is_datey(column) ||
     datey::is_durationy(column) ||
-    is_categorical_encoded(column) ||
+    is_category_codes(column) ||
     is_naxp_encoded(column)
 }
 

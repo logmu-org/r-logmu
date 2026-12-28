@@ -43,7 +43,7 @@ test_that("a closed-form log-mu formula needs no leaf", {
 })
 
 test_that("mortality() rejects non-mortality leaves", {
-  inc <- age(65, 95)
+  inc <- include_age(65, 95)
   expect_error(
     mortality(ifelse(.i$smoker, inc, mortality_const(log_mu = -4))),
     "only reference"

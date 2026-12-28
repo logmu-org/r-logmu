@@ -24,7 +24,7 @@ enum class Type : uint8_t
 
 // A CATEGORY'S CODE 0 IS INVALID, AND THAT IS ITS PORTABLE MISSING VALUE.
 //
-// A category value is a code in a domain: a declared `categorical` or a naxp. Codes 1..max are the
+// A category value is a code in a domain: a declared `category_domain` or a naxp. Codes 1..max are the
 // categories and code 0 means no valid value. The 0 is part of each domain's own cross-platform
 // definition, as it always was for a naxp, in the way a datey's invalid value lies below its range --
 // it is not a sentinel the engine invents, which is what the NaN policy forbids.

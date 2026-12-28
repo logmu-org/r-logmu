@@ -79,7 +79,7 @@ CMI_2025_M <- function(long_term_rate = 0.015) {
     stop("Only the run at a long-term rate of 1.5% is on this machine.", call. = FALSE)
   }
   q <- read_projected_q()
-  q_projection_table(
+  projection_table_q(
     x_start = as.integer(rownames(q)[[1L]]) + 0.5,
     t_start = as.integer(colnames(q)[[1L]]) + 0.5,
     log_factor = unname(log(q)),
@@ -166,27 +166,27 @@ lives <- data.frame(
 
 data <- timed(
   sprintf("simulate %s lives over 2019 to 2025", format(life_count, big.mark = ",")),
-  simulate(truth, lives = lives, exp_start = 2019, exp_end = 2025)
+  simulate_exp_data(truth, lives = lives, exp_start = 2019, exp_end = 2025)
 )
 print(data)
 
 # ---- analyse -------------------------------------------------------------------
 
 cat("\nA/E against the published table\n")
-print(timed("aev, lives", aev(data, mortality = cmi, overdispersion = 1)))
+print(timed("aev, lives", aev(data, mortality = cmi, weight = 1, overdispersion = 1)))
 print(timed("aev, amounts", aev(data, mortality = cmi, weight = .i$pension, overdispersion = 1)))
 print(timed(
   "aev by age band",
-  aev(data, mortality = cmi, breakdown = ages(60, 95, by = 5), overdispersion = 1)
+  aev(data, mortality = cmi, weight = 1, breakdown = by_age(60, 95, width = 5), overdispersion = 1)
 ))
 
 cat("\nA/E against the truth\n")
-print(timed("aev, truth", aev(data, mortality = truth, overdispersion = 1)))
+print(timed("aev, truth", aev(data, mortality = truth, weight = 1, overdispersion = 1)))
 
 cat("\nOverdispersion against the truth (1 by construction)\n")
 print(timed(
   "measure_overdispersion",
-  measure_overdispersion(data, truth, breakdown = ages(60, 95, by = 1), parameter_count = 0)
+  measure_overdispersion(data, truth, weight = 1, breakdown = by_age(60, 95, width = 1), parameter_count = 0)
 ))
 
 cat("\nFit: level and tilt on the table (truth: level ", format(true_level, digits = 4),
@@ -194,7 +194,7 @@ cat("\nFit: level and tilt on the table (truth: level ", format(true_level, digi
 with_winter <- cmi + winter
 fitted <- timed(
   "fit",
-  fit(data, model(with_winter, covariates(level = 1, tilt = .x - 75)), overdispersion = 1)
+  fit_model(data, model(with_winter, variables(level = 1, tilt = .x - 75)), weight = 1, overdispersion = 1)
 )
 print(fitted)
 
@@ -204,11 +204,11 @@ comparison <- timed(
   compare_models(
     data,
     models = list(
-      level = model(cmi, covariates(level = 1)),
-      level_tilt = model(cmi, covariates(level = 1, tilt = .x - 75)),
-      level_winter = model(with_winter, covariates(level = 1)),
-      level_tilt_winter = model(with_winter, covariates(level = 1, tilt = .x - 75))
-    ),
+      level = model(cmi, variables(level = 1)),
+      level_tilt = model(cmi, variables(level = 1, tilt = .x - 75)),
+      level_winter = model(with_winter, variables(level = 1)),
+      level_tilt_winter = model(with_winter, variables(level = 1, tilt = .x - 75))
+    ), weight = 1,
     overdispersion = 1
   )
 )

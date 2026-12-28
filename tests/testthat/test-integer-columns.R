@@ -26,19 +26,19 @@ as_experience <- function(data) {
   exp_data(data, exp_start = datey::datey(2015), exp_end = datey::datey(2020))
 }
 
-one <- settings(overdispersion = 1)
+one <- settings()
 
 test_that("an integer column that is not used does no harm", {
   expect_identical(
-    aev(as_experience(integer_lives), default_mortality(), settings = one),
-    aev(as_experience(double_lives), default_mortality(), settings = one)
+    aev(as_experience(integer_lives), mortality_default(), weight = 1, overdispersion = 1, settings = one),
+    aev(as_experience(double_lives), mortality_default(), weight = 1, overdispersion = 1, settings = one)
   )
 })
 
 test_that("an integer weight gives what the same double does", {
   expect_identical(
-    aev(as_experience(integer_lives), default_mortality(), weight = .i$pension, settings = one),
-    aev(as_experience(double_lives), default_mortality(), weight = .i$pension, settings = one)
+    aev(as_experience(integer_lives), mortality_default(), weight = .i$pension, overdispersion = 1, settings = one),
+    aev(as_experience(double_lives), mortality_default(), weight = .i$pension, overdispersion = 1, settings = one)
   )
 })
 
@@ -51,8 +51,8 @@ test_that("a missing integer is a missing number", {
   expect_true(scan$has_nas)
 
   known <- function(data) {
-    aev(as_experience(data), default_mortality(), settings = one,
-        weight = ifelse(is.na(.i$pension), 0, .i$pension))
+    aev(as_experience(data), mortality_default(), settings = one,
+        weight = ifelse(is.na(.i$pension), 0, .i$pension), overdispersion = 1)
   }
   expect_identical(known(integer_lives), known(double_lives))
   expect_true(is.finite(known(integer_lives)$E))

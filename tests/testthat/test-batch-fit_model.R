@@ -4,7 +4,7 @@
 #
 # Copyright (c) Tim Gordon
 
-# Tests for `fit()` and `compare_models()` inside `batch()`.
+# Tests for `fit_model()` and `compare_models()` inside `batch()`.
 #
 # THE ORACLE IS THE LONE CALL, as it is for `aev()` in `test-batch.R`. A batched
 # fit must be `identical()` to the same fit made on its own, because everything
@@ -15,7 +15,7 @@ reference <- mortality_const(log_mu = -4)
 
 # Three groups, each with a death, so a group split is identifiable.
 # Text reaches the engine encoded, with its categories declared.
-groups <- categorical(labels = c("a", "b", "c"))
+groups <- category_domain(labels = c("a", "b", "c"))
 
 group_data <- exp_data(
   list(
@@ -30,10 +30,10 @@ group_data <- exp_data(
   exp_end   = datey::datey(2020)
 )
 
-level_model <- model(ref_mortality = reference, covariates = covariates(level = 1))
+level_model <- model(ref_mortality = reference, variables = variables(level = 1))
 group_model <- model(
   ref_mortality = reference,
-  covariates = covariates(a = .i$group == "a",
+  variables = variables(a = .i$group == "a",
                           b = .i$group == "b",
                           c = .i$group == "c")
 )
@@ -41,7 +41,7 @@ group_model <- model(
 # Term 3 duplicates term 1, so the information matrix is singular.
 collinear_model <- model(
   ref_mortality = reference,
-  covariates = covariates(level = 1, group_a = .i$group == "a", again = 1)
+  variables = variables(level = 1, group_a = .i$group == "a", again = 1)
 )
 
 # ---- identity with the lone call ---------------------------------------------
@@ -49,18 +49,18 @@ collinear_model <- model(
 test_that("a batched fit is identical to the same fit alone", {
   b <- batch(
     .exp_data = group_data, .overdispersion = 2, .weight = .i$pension,
-    level = fit(model = level_model, include = include(.i$group != "c")),
-    group = fit(model = group_model)
+    level = fit_model(model = level_model, include = include(.i$group != "c")),
+    group = fit_model(model = group_model)
   )
 
   expect_identical(
     b$level,
-    fit(group_data, level_model, weight = .i$pension, overdispersion = 2,
+    fit_model(group_data, level_model, weight = .i$pension, overdispersion = 2,
         include = include(.i$group != "c"))
   )
   expect_identical(
     b$group,
-    fit(group_data, group_model, weight = .i$pension, overdispersion = 2)
+    fit_model(group_data, group_model, weight = .i$pension, overdispersion = 2)
   )
 
   # Z really is away from 1, or the identity says nothing about how it was got.
@@ -102,7 +102,7 @@ test_that("A/Es, fits and comparisons share one crossing for their population pa
   b <- batch(
     .exp_data = group_data, .overdispersion = 1, .weight = .i$pension,
     crude  = aev(mortality = reference),
-    level  = fit(model = level_model),
+    level  = fit_model(model = level_model),
     ranked = compare_models(models = list(level = level_model, group = group_model))
   )
 
@@ -121,25 +121,25 @@ test_that("A/Es, fits and comparisons share one crossing for their population pa
 test_that("fits at different time scales each match their own lone call", {
   # Varying with age, so that the integration interval actually matters.
   ageing_mortality <- mortality(-10 + 0.1 * .x)
-  ageing <- model(ref_mortality = ageing_mortality, covariates = covariates(level = 1))
+  ageing <- model(ref_mortality = ageing_mortality, variables = variables(level = 1))
 
   b <- batch(
     .exp_data = group_data, .overdispersion = 1,
-    yearly  = fit(model = ageing, time_scale = 1),
-    monthly = fit(model = ageing, time_scale = 1 / 12)
+    yearly  = fit_model(model = ageing, time_scale = 1, weight = 1),
+    monthly = fit_model(model = ageing, time_scale = 1 / 12, weight = 1)
   )
 
-  expect_identical(b$yearly, fit(group_data, ageing, overdispersion = 1, time_scale = 1))
-  expect_identical(b$monthly, fit(group_data, ageing, overdispersion = 1, time_scale = 1 / 12))
+  expect_identical(b$yearly, fit_model(group_data, ageing, weight = 1, overdispersion = 1, time_scale = 1))
+  expect_identical(b$monthly, fit_model(group_data, ageing, weight = 1, overdispersion = 1, time_scale = 1 / 12))
   expect_false(isTRUE(all.equal(b$yearly$beta, b$monthly$beta)))
 })
 
 test_that("a threads argument inside a batched fit is ignored, not refused", {
   b <- batch(
     .exp_data = group_data, .overdispersion = 1, .threads = 1,
-    level = fit(model = level_model, threads = 2)
+    level = fit_model(model = level_model, threads = 2, weight = 1)
   )
-  expect_identical(b$level, fit(group_data, level_model, overdispersion = 1))
+  expect_identical(b$level, fit_model(group_data, level_model, weight = 1, overdispersion = 1))
 })
 
 # ---- the new defaults --------------------------------------------------------
@@ -147,17 +147,17 @@ test_that("a threads argument inside a batched fit is ignored, not refused", {
 test_that(".Z applies where a fit names neither half of its pair", {
   b <- batch(
     .exp_data = group_data, .overdispersion = 1, .weight = .i$pension, .Z = 2.5,
-    given  = fit(model = level_model),
-    own    = fit(model = level_model, test_mortality = reference),
-    own_Z  = fit(model = level_model, Z = 4)
+    given  = fit_model(model = level_model),
+    own    = fit_model(model = level_model, test_mortality = reference),
+    own_Z  = fit_model(model = level_model, Z = 4)
   )
 
-  expect_identical(b$given, fit(group_data, level_model, weight = .i$pension,
+  expect_identical(b$given, fit_model(group_data, level_model, weight = .i$pension,
                                 overdispersion = 1, Z = 2.5))
 
   # Naming the test mortality is naming the scale, so the batch's `.Z` must not
   # also arrive -- which would be the pair the lone call refuses.
-  expect_identical(b$own, fit(group_data, level_model, weight = .i$pension,
+  expect_identical(b$own, fit_model(group_data, level_model, weight = .i$pension,
                               overdispersion = 1, test_mortality = reference))
   expect_identical(b$own_Z$Z, 4)
 })
@@ -166,11 +166,11 @@ test_that(".test_mortality applies to fits and comparisons alike", {
   b <- batch(
     .exp_data = group_data, .overdispersion = 1, .weight = .i$pension,
     .test_mortality = reference,
-    level  = fit(model = level_model),
+    level  = fit_model(model = level_model),
     ranked = compare_models(models = list(level = level_model))
   )
 
-  expect_identical(b$level, fit(group_data, level_model, weight = .i$pension,
+  expect_identical(b$level, fit_model(group_data, level_model, weight = .i$pension,
                                 overdispersion = 1, test_mortality = reference))
   expect_identical(b$ranked$Z, b$level$Z)
 })
@@ -178,24 +178,24 @@ test_that(".test_mortality applies to fits and comparisons alike", {
 test_that("the method's defaults come from the batch, and an analysis's own value wins", {
   b <- suppressWarnings(batch(
     .exp_data = group_data, .overdispersion = 1, .max_iterations = 1,
-    starved = fit(model = group_model),
-    own     = fit(model = group_model, max_iterations = 25)
+    starved = fit_model(model = group_model, weight = 1),
+    own     = fit_model(model = group_model, max_iterations = 25, weight = 1)
   ))
 
   expect_s3_class(b$starved, "fit_failure")
   expect_identical(b$starved$status, "did_not_converge")
-  expect_identical(b$own, fit(group_data, group_model, overdispersion = 1))
+  expect_identical(b$own, fit_model(group_data, group_model, weight = 1, overdispersion = 1))
 })
 
 test_that("a batch may not give both halves of a pair", {
   expect_error(
     batch(.exp_data = group_data, .overdispersion = 1, .Z = 2, .test_mortality = reference,
-          level = fit(model = level_model)),
+          level = fit_model(model = level_model, weight = 1)),
     "Give either `.test_mortality` or `.Z`, not both"
   )
   expect_error(
     batch(.exp_data = group_data, .overdispersion = 1, .val_relevance = 1, .val_distance = 0,
-          level = fit(model = level_model)),
+          level = fit_model(model = level_model, weight = 1)),
     "Give either `.val_relevance` or `.val_distance`, not both"
   )
 })
@@ -203,7 +203,7 @@ test_that("a batch may not give both halves of a pair", {
 test_that("an analysis giving both halves of a pair is refused by name", {
   expect_error(
     batch(.exp_data = group_data, .overdispersion = 1,
-          both = fit(model = level_model, Z = 2, test_mortality = reference)),
+          both = fit_model(model = level_model, Z = 2, weight = 1, test_mortality = reference)),
     "`both` gives both `test_mortality` and `Z`"
   )
 })
@@ -211,7 +211,7 @@ test_that("an analysis giving both halves of a pair is refused by name", {
 # ---- failure -----------------------------------------------------------------
 
 test_that("a lone fit that fails raises a `fit_failure` carrying its status", {
-  failure <- tryCatch(fit(group_data, collinear_model, overdispersion = 1),
+  failure <- tryCatch(fit_model(group_data, collinear_model, weight = 1, overdispersion = 1),
                       fit_failure = function(failure) failure)
 
   expect_s3_class(failure, "fit_failure")
@@ -224,19 +224,19 @@ test_that("a failed fit is held on its element and the rest of the batch survive
   expect_warning(
     b <- batch(
       .exp_data = group_data, .overdispersion = 1,
-      level  = fit(model = level_model),
-      broken = fit(model = collinear_model),
-      crude  = aev(mortality = reference)
+      level  = fit_model(model = level_model, weight = 1),
+      broken = fit_model(model = collinear_model, weight = 1),
+      crude  = aev(mortality = reference, weight = 1)
     ),
     "1 of 3 analyses in the batch could not be fitted: `broken` \\(not_identifiable\\)"
   )
 
-  expect_identical(b$level, fit(group_data, level_model, overdispersion = 1))
+  expect_identical(b$level, fit_model(group_data, level_model, weight = 1, overdispersion = 1))
   expect_true(is_aev(b$crude))
 
   # THE HELD ERROR IS THE ONE THE LONE CALL RAISES, to the object, so `stop()`
   # on it is that call's failure exactly.
-  alone <- tryCatch(fit(group_data, collinear_model, overdispersion = 1),
+  alone <- tryCatch(fit_model(group_data, collinear_model, weight = 1, overdispersion = 1),
                     fit_failure = function(failure) failure)
   expect_identical(b$broken, alone)
   expect_error(stop(b$broken), conditionMessage(alone), fixed = TRUE)
@@ -246,7 +246,7 @@ test_that("a comparison with a failing candidate still comes back as a compariso
   expect_warning(
     b <- batch(
       .exp_data = group_data, .overdispersion = 1,
-      ranked = compare_models(models = list(level = level_model, broken = collinear_model))
+      ranked = compare_models(models = list(level = level_model, broken = collinear_model), weight = 1)
     ),
     "could not be fitted"
   )
@@ -260,8 +260,8 @@ test_that("a comparison with a failing candidate still comes back as a compariso
 test_that("an error that is not a failed fit still stops the batch", {
   expect_error(
     batch(.exp_data = group_data, .overdispersion = 1,
-          level = fit(model = level_model),
-          wrong = fit(model = level_model, Z = -1)),
+          level = fit_model(model = level_model, weight = 1),
+          wrong = fit_model(model = level_model, Z = -1, weight = 1)),
     "`Z` must be a single positive finite number"
   )
 })
@@ -270,7 +270,7 @@ test_that("an error that is not a failed fit still stops the batch", {
 
 test_that("a fit or a comparison with no model is refused by name", {
   expect_error(
-    batch(.exp_data = group_data, .overdispersion = 1, nothing = fit()),
+    batch(.exp_data = group_data, .overdispersion = 1, nothing = fit_model()),
     "`nothing` has no `model`"
   )
   expect_error(
@@ -281,7 +281,7 @@ test_that("a fit or a comparison with no model is refused by name", {
 
 test_that("a batched fit with no data anywhere is refused by name", {
   expect_error(
-    batch(.overdispersion = 1, nowhere = fit(model = level_model)),
+    batch(.overdispersion = 1, nowhere = fit_model(model = level_model, weight = 1)),
     "`nowhere` has no `exp_data`"
   )
 })
@@ -289,9 +289,9 @@ test_that("a batched fit with no data anywhere is refused by name", {
 test_that("a batched fit may not use another element's result", {
   expect_error(
     batch(.exp_data = group_data, .overdispersion = 1,
-          first  = fit(model = level_model),
-          second = fit(model = model(ref_mortality = first$mortality,
-                                     covariates = covariates(level = 1)))),
+          first  = fit_model(model = level_model, weight = 1),
+          second = fit_model(model = model(ref_mortality = first$mortality,
+                                     variables = variables(level = 1)), weight = 1)),
     "another analysis in the same"
   )
 })

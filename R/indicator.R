@@ -8,9 +8,9 @@
 
 # An indicator is a (time-invariant, {0,1}) `static_variable`, an `include`
 # (TRUE maps to all-of-time, FALSE to an empty interval) and a
-# `categorical_variable` with two values. The variable classes come first, so
+# `category` with two values. The variable classes come first, so
 # their methods are the ones an indicator inherits where they differ.
-indicator_class <- c("indicator", "static_variable", "variable", "categorical_variable",
+indicator_class <- c("indicator", "static_variable", "variable", "category",
                      "include", "logmu_function")
 
 #' Indicators: a 0/1 function of an individual

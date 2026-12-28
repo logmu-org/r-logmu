@@ -11,7 +11,7 @@
 #    writes in code: a library parameter name, a struct field of a category map;
 #  - a library name is a library namespace or item name;
 #  - a label is everything else: an object's name, the labels of includes,
-#    covariates and analyses, a data column, and a text parameter value.
+#    variables and analyses, a data column, and a text parameter value.
 #
 # Reserved names, uniqueness and whether two names may differ by case alone are
 # rules of the thing being named and are checked where it is made.

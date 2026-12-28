@@ -42,7 +42,7 @@ What is given depends on the type of the column:
 \item A number, date (\code{datey}) or duration (\code{durationy}) has \code{Min}, \code{Q1},
 \code{Median}, \code{Mean}, \code{Q3}, \code{Max} and \code{Missing}. \code{Q1} and \code{Q3} are the lower and
 upper quartiles. All but the last ignore missing values.
-\item An encoded category, whether from a \code{\link[=categorical]{categorical()}} or a naxp, has \code{Valid},
+\item An encoded category, whether from a \code{\link[=category_domain]{category_domain()}} or a naxp, has \code{Valid},
 \code{Invalid} (code 0), \code{Distinct} (the number of different valid values) and
 \code{Commonest}.
 \item Text that has not been encoded is the same except that it has \code{Missing} in
@@ -68,7 +68,7 @@ data <- exp_data(
     E2R_start = datey::datey(rep(2015, 4)),
     E2R_end   = datey::datey(c(2020, 2020, 2018, 2020)),
     E2R_died  = c(FALSE, FALSE, TRUE, FALSE),
-    sex       = encode(c("F", "M", "M", NA), categorical(labels = c("F", "M"))),
+    sex       = encode(c("F", "M", "M", NA), category_domain(labels = c("F", "M"))),
     pension   = c(9000, 4100, 12500, 700)
   ),
   exp_start = datey::datey(2015),

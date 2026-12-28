@@ -15,7 +15,7 @@ list_lib(ns = NULL, parameters = TRUE, description = FALSE, package = FALSE)
 \arguments{
 \item{type}{The type of the item, one of \code{"base_table"},
 \code{"projection_table"}, \code{"mortality_table"}, \code{"category_map"},
-\code{"mortality"}, \code{"variation"}, \code{"variable"}, \code{"categorical_variable"},
+\code{"mortality"}, \code{"variation"}, \code{"variable"}, \code{"category"},
 \code{"indicator"} and \code{"include"}. The object the constructor returns must be
 of this type.}
 

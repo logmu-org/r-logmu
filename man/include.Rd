@@ -2,14 +2,14 @@
 % Please edit documentation in R/include.R, R/indicator.R
 \name{include}
 \alias{include}
-\alias{band}
-\alias{bands}
-\alias{age}
-\alias{ages}
-\alias{duration}
-\alias{durations}
-\alias{period}
-\alias{periods}
+\alias{include_band}
+\alias{by_value}
+\alias{include_age}
+\alias{by_age}
+\alias{include_duration}
+\alias{by_duration}
+\alias{include_period}
+\alias{by_period}
 \alias{is_include}
 \alias{period_included}
 \alias{period_included.default}
@@ -17,21 +17,21 @@
 \alias{period_included.indicator}
 \title{Includes: a single time interval per individual}
 \usage{
-band(variable, from = NULL, to = NULL)
+include_band(variable, from, to)
 
-bands(variable, from = NULL, to = NULL, by = NULL, thresholds = NULL)
+by_value(variable, from, to, width = NULL, thresholds = NULL)
 
-age(from = NULL, to = NULL)
+include_age(from, to)
 
-ages(from = NULL, to = NULL, by = NULL, thresholds = NULL)
+by_age(from, to, width = NULL, thresholds = NULL)
 
-duration(since, from = NULL, to = NULL)
+include_duration(since, from, to)
 
-durations(since, from = NULL, to = NULL, by = NULL, thresholds = NULL)
+by_duration(since, from, to, width = NULL, thresholds = NULL)
 
-period(from = NULL, to = NULL)
+include_period(from, to)
 
-periods(from = NULL, to = NULL, by = NULL, thresholds = NULL)
+by_period(from, to, width = NULL, thresholds = NULL)
 
 include(expr)
 
@@ -48,14 +48,16 @@ period_included(x, .i)
 \arguments{
 \item{variable}{A pronoun expression to band. See \emph{What may be banded}.}
 
-\item{from, to}{Outer band edges, or \code{NULL} for unbounded. Dates (\code{datey} or
-year numbers) when banding \code{.t}; durations (\code{durationy} or year counts)
-when banding \code{.t} minus an origin; ordinary numbers otherwise.}
+\item{from, to}{Outer band edges, or \code{-Inf} and \code{Inf} for no limit. Both
+must be given. Dates (\code{datey}, or numbers converted by \code{\link[datey:datey]{datey::datey()}})
+when banding \code{.t}; durations (\code{durationy}, or numbers converted by
+\code{\link[datey:durationy]{datey::durationy()}}) when banding \code{.t} minus an origin; ordinary numbers
+otherwise.}
 
-\item{by}{The width of each band. Requires both \code{from} and \code{to}, and must
+\item{width}{The width of each band. Requires a finite \code{from} and \code{to}, and must
 divide \code{to - from} exactly.}
 
-\item{thresholds}{Interior band edges, given explicitly instead of \code{by}.}
+\item{thresholds}{Interior band edges, given explicitly instead of \code{width}.}
 
 \item{since}{The origin a duration is measured from: a time-invariant
 \code{datey} expression, e.g. \code{.i$entry} or \code{min(.i$entry, .i$retirement)}.}
@@ -67,10 +69,10 @@ divide \code{to - from} exactly.}
 \item{.i}{A named list of scalar facts.}
 }
 \value{
-\code{band()}, \code{age()}, \code{duration()} and \code{period()} return an \code{include};
+\code{include_band()}, \code{include_age()}, \code{include_duration()} and \code{include_period()} return an \code{include};
 \code{include()} returns an \code{indicator}, which is also an \code{include}.
 
-\code{bands()}, \code{ages()}, \code{durations()} and \code{periods()} return an \code{includes}.
+\code{by_value()}, \code{by_age()}, \code{by_duration()} and \code{by_period()} return an \code{includes}.
 
 \code{is_include()} returns a scalar \code{logical}.
 
@@ -84,12 +86,12 @@ constructors -- never from raw \code{.t} expressions.
 
 The whole family is one construct with three shorthands:
 \itemize{
-\item \code{\link[=band]{band()}} and \code{\link[=bands]{bands()}} band any permitted variable.
-\item \code{\link[=age]{age()}} and \code{\link[=ages]{ages()}} are shorthand for banding \code{.x}, i.e. \code{.t - .b}.
-\item \code{\link[=duration]{duration()}} and \code{\link[=durations]{durations()}} are shorthand for banding \code{.t} minus an
-origin, e.g. \code{.t - .i$entry}. \code{\link[=age]{age()}} is the special case whose origin is
+\item \code{\link[=include_band]{include_band()}} and \code{\link[=by_value]{by_value()}} band any permitted variable.
+\item \code{\link[=include_age]{include_age()}} and \code{\link[=by_age]{by_age()}} are shorthand for banding \code{.x}, i.e. \code{.t - .b}.
+\item \code{\link[=include_duration]{include_duration()}} and \code{\link[=by_duration]{by_duration()}} are shorthand for banding \code{.t} minus an
+origin, e.g. \code{.t - .i$entry}. \code{\link[=include_age]{include_age()}} is the special case whose origin is
 birth.
-\item \code{\link[=period]{period()}} and \code{\link[=periods]{periods()}} are shorthand for banding \code{.t}.
+\item \code{\link[=include_period]{include_period()}} and \code{\link[=by_period]{by_period()}} are shorthand for banding \code{.t}.
 }
 
 Every singular constructor returns one \code{include}; every plural constructor
@@ -97,7 +99,7 @@ returns an \code{\link[=includes]{includes()}}, even when it holds a single band
 constructor's return type depends on which arguments were supplied.
 
 Banding cuts a variable at edges, so it suits a continuous one. A discrete
-field is divided by \code{\link[=category]{category()}} and \code{\link[=categories]{categories()}} instead, which follow
+field is divided by \code{\link[=include_category]{include_category()}} and \code{\link[=by_category]{by_category()}} instead, which follow
 the same singular and plural rule.
 }
 \section{What may be banded}{
@@ -120,14 +122,36 @@ instant.
 
 \section{Band edges}{
 
-The edges are \code{c(from, thresholds, to)}, and a \code{NULL} bound means
-unbounded. \code{by} generates the interior thresholds from \code{from} and \code{to}, and
-must divide \code{to - from} exactly. \code{by} and \code{thresholds} cannot both be given.
+The edges are \code{c(from, thresholds, to)}. \code{from} and \code{to} must always be
+given: \code{from = -Inf} means no lower limit and \code{to = Inf} no upper limit.
+\code{NULL} and \code{NaN} are errors. \code{width} generates the interior thresholds from
+\code{from} and \code{to}, which must then both be finite, and must divide \code{to - from}
+exactly. \code{width} and \code{thresholds} cannot both be given.
 
-So \code{ages(65, 95, by = 5)} gives six bands and excludes the outside, because
-both bounds were supplied, while
-\code{bands(.i$pension, thresholds = c(5000, 10000, 20000))} gives four bands
-open at both ends, because neither was.
+Dates run from year 1000 to
+3000, so for a band of \code{.t} an infinite edge is that
+limit, and for a band of \code{.t} minus an origin it is the widest duration
+between two dates. An edge given as one of those limits is treated as
+infinite, so \code{include_period(1000, 2027)} and \code{include_period(-Inf, 2027)}
+are the same band. A finite edge beyond the limits is an error. For a band
+of any other variable an infinite edge is no limit at all.
+
+At least one edge of a band must be finite: a band that excludes nothing is
+refused.
+
+So \code{by_age(65, 95, width = 5)} gives six bands and excludes the outside,
+while \code{by_value(.i$pension, -Inf, Inf, thresholds = c(5000, 10000, 20000))}
+gives four bands open at both ends. \code{include_age(75, Inf)} is everyone aged
+75 and over.
+}
+
+\section{Band names}{
+
+A band with no lower limit is named after its upper edge, e.g. \verb{< 70}, and
+one with no upper limit after its lower edge with a greater-than-or-equal
+sign. Any other band is named after both edges, e.g. \code{70-80}. A band of \code{.t}
+is named after its years when both edges are starts of years, e.g.
+\code{2010-2015}, and after its dates otherwise, e.g. \verb{2010-07-02 to 2015-01-01}.
 }
 
 \section{Missing values}{
@@ -151,20 +175,20 @@ the performance path. An offset that is \code{NA} yields the empty interval.
 }
 
 \examples{
-period_included(period(2010, 2020), .i = list())
-period_included(age(65, 95), .i = list(birth = datey::datey(1950)))
-period_included(age(65, 95) & period(2010, 2040),
+period_included(include_period(2010, 2020), .i = list())
+period_included(include_age(65, 95), .i = list(birth = datey::datey(1950)))
+period_included(include_age(65, 95) & include_period(2010, 2040),
                 .i = list(birth = datey::datey(1950)))
 
 # Six age bands, outside excluded.
-ages(65, 95, by = 5)
+by_age(65, 95, width = 5)
 
 # Four amount bands, open at both ends.
-bands(.i$pension, thresholds = c(5000, 10000, 20000))
+by_value(.i$pension, -Inf, Inf, thresholds = c(5000, 10000, 20000))
 
 # Duration since an origin other than birth.
-durations(.i$retirement, 0, 10, by = 5)
+by_duration(.i$retirement, 0, 10, width = 5)
 
 # The origin may be computed, not only a bare field.
-band(.t - min(.i$entry, .i$retirement), 0, 5)
+include_band(.t - min(.i$entry, .i$retirement), 0, 5)
 }

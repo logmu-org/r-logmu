@@ -11,7 +11,7 @@
 #     log mu = log mu^ref + beta_1 X^(1) + beta_2 X^(2) + ...
 #
 # A MODEL IS THE RIGHT-HAND SIDE AND NOTHING ELSE. The experience data, the
-# include, the weight and the convergence tolerance are arguments of `fit()`,
+# include, the weight and the convergence tolerance are arguments of `fit_model()`,
 # not parts of the model, because every candidate in a selection exercise shares
 # them. Keeping them out is what makes two models comparable by construction
 # rather than by a rule in the documentation.
@@ -23,8 +23,8 @@ model_class <- "model"
 #' @description
 #' A `model` is the right-hand side of
 #' \deqn{\log\mu = \log\mu^{\mathrm{ref}} + \sum_j \beta_j X^{(j)},}
-#' that is a reference mortality and the covariates whose coefficients
-#' [fit()] estimates. It carries nothing else: the experience data, the
+#' that is a reference mortality and the variables whose coefficients
+#' [fit_model()] estimates. It carries nothing else: the experience data, the
 #' `include`, the weight and the tolerance all belong to the fit, because every
 #' candidate model in a selection exercise shares them.
 #'
@@ -40,7 +40,7 @@ model_class <- "model"
 #'   expression for \eqn{\log\mu^{\mathrm{ref}}}. Anything held fixed goes here
 #'   -- a reference mortality is already an offset, so fixed effects need no
 #'   feature of their own.
-#' @param covariates A [covariates()] object giving the \eqn{X} terms. The
+#' @param variables A [variables()] object giving the \eqn{X} terms. The
 #'   coefficients belong to the fit; nothing here names or supplies one.
 #' @param name An optional name for this model: a single string that is not
 #'   blank, has no leading, trailing or consecutive spaces, and holds no
@@ -54,18 +54,18 @@ model_class <- "model"
 #' @examples
 #' age_shape <- variable(.x)
 #' model(
-#'   ref_mortality = gompertz_mortality(),
-#'   covariates    = covariates(male = .i$male, female = !.i$male) * age_shape
+#'   ref_mortality = mortality_gompertz(),
+#'   variables    = variables(male = .i$male, female = !.i$male) * age_shape
 #' )
 #' @name model
 NULL
 
 #' @rdname model
 #' @export
-model <- function(ref_mortality, covariates, name = NULL) {
+model <- function(ref_mortality, variables, name = NULL) {
 
   if (missing(ref_mortality)) stop("`ref_mortality` is required.", call. = FALSE)
-  if (missing(covariates)) stop("`covariates` is required.", call. = FALSE)
+  if (missing(variables)) stop("`variables` is required.", call. = FALSE)
   if (!is.null(name)) ensure_is_valid_name(name)
 
   # CAPTURED UNEVALUATED, in the caller's frame, exactly as `aev()` captures its
@@ -74,12 +74,12 @@ model <- function(ref_mortality, covariates, name = NULL) {
   ref_ast <- it_capture(substitute(ref_mortality), parent.frame())
   ensure_mortality_leaves(ref_ast)
 
-  ensure_is_covariates(covariates)
-  if (length(covariates) < 1L) {
+  ensure_is_variables(variables)
+  if (length(variables) < 1L) {
     stop("A `model` needs at least one covariate; there is nothing to fit.", call. = FALSE)
   }
 
-  x <- structure(list(ref_mortality = ref_ast, covariates = covariates), class = model_class)
+  x <- structure(list(ref_mortality = ref_ast, variables = variables), class = model_class)
   name(x) <- name
   x
 }
@@ -98,17 +98,17 @@ ensure_is_model <- function(x) {
 
 # The X terms as the engine wants them: the bare ASTs, in order.
 model_term_asts <- function(x) {
-  lapply(unclass(x$covariates), function(term) term$ast)
+  lapply(unclass(x$variables), function(term) term$ast)
 }
 
 # One label per coefficient. A name where the user gave one, and the expression
-# itself where they did not -- naming covariates is not usual practice, and the
+# itself where they did not -- naming variables is not usual practice, and the
 # expression is what they wrote, so it identifies the term better than `X1`
 # would.
 model_term_labels <- function(x) {
-  # UNNAMED: `covariates` names its own items, and a named result would put those
+  # UNNAMED: `variables` names its own items, and a named result would put those
   # names inside the `dimnames` of the variance matrix.
-  unname(vapply(unclass(x$covariates), function(term) {
+  unname(vapply(unclass(x$variables), function(term) {
     name <- covariate_name_of(term)
     if (nzchar(name)) name else it_deparse(term$ast)
   }, character(1L)))
@@ -118,8 +118,8 @@ model_term_labels <- function(x) {
 #' @export
 print.model <- function(x, ...) {
   cat(sprintf("<model: %d term%s%s>\n",
-              length(x$covariates), if (length(x$covariates) == 1L) "" else "s",
-              if (is_disjoint(x$covariates)) ", disjoint" else ""))
+              length(x$variables), if (length(x$variables) == 1L) "" else "s",
+              if (is_disjoint(x$variables)) ", disjoint" else ""))
   if (!is.null(name(x))) cat(sprintf("  name:      %s\n", display_text(name(x))))
   cat(sprintf("  reference: %s\n", it_deparse(x$ref_mortality)))
   labels <- model_term_labels(x)

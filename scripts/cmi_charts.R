@@ -41,7 +41,7 @@ chart <- function(file, aev, ...) {
   plot(aev, ...)
 }
 
-by_age <- ages(60, 60 + band_years * ((95 - 60) %/% band_years), by = band_years)
+by_age <- by_age(60, 60 + band_years * ((95 - 60) %/% band_years), width = band_years)
 described <- sprintf(
   "%s simulated lives, 2019 to 2025, %s deaths",
   format(chart_life_count, big.mark = ","),
@@ -52,7 +52,7 @@ fitted_mortality <- fitted$mortality
 
 chart(
   "1_table_lives.png",
-  aev(data, mortality = cmi, breakdown = by_age, overdispersion = 1),
+  aev(data, mortality = cmi, weight = 1, breakdown = by_age, overdispersion = 1),
   title = paste0("A/E by age against ", table_name, ", lives"),
   subtitle = described
 )
@@ -64,13 +64,13 @@ chart(
 )
 chart(
   "3_fitted_lives.png",
-  aev(data, mortality = fitted_mortality, breakdown = by_age, overdispersion = 1),
+  aev(data, mortality = fitted_mortality, weight = 1, breakdown = by_age, overdispersion = 1),
   title = "A/E by age against the fitted model (level, tilt, winter)",
   subtitle = described
 )
 chart(
   "4_truth_lives.png",
-  aev(data, mortality = truth, breakdown = by_age, overdispersion = 1),
+  aev(data, mortality = truth, weight = 1, breakdown = by_age, overdispersion = 1),
   title = "A/E by age against the mortality the data was simulated from",
   subtitle = described
 )

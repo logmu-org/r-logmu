@@ -5,11 +5,11 @@
 # Copyright (c) Tim Gordon
 
 # `compare_models()` computes no statistic of its own: every number in its table
-# comes from a `fit()`. So the oracles are mostly identities against `fit()`
+# comes from a `fit_model()`. So the oracles are mostly identities against `fit_model()`
 # itself, which is what pins the claim that a candidate in a comparison is fitted
 # exactly as it would have been alone:
 #
-#   * against fit()        every field of every candidate, to the bit, when Z is
+#   * against fit_model()        every field of every candidate, to the bit, when Z is
 #                          given as a number
 #   * p == terms           for an indicator weight, where w^2 = w, and then
 #                          L_P = -AIC/2
@@ -20,11 +20,11 @@
 #                          mortality and never from the candidate
 
 reference <- mortality_const(log_mu = -4)
-basis <- settings(overdispersion = 1)
+basis <- settings()
 
 # Three groups, each with a death, so a group split is identifiable.
 # Text reaches the engine encoded, with its categories declared.
-groups <- categorical(labels = c("a", "b", "c", "z"))
+groups <- category_domain(labels = c("a", "b", "c", "z"))
 
 group_data <- exp_data(
   list(
@@ -39,10 +39,10 @@ group_data <- exp_data(
   exp_end   = datey::datey(2020)
 )
 
-level_model <- model(ref_mortality = reference, covariates = covariates(level = 1))
+level_model <- model(ref_mortality = reference, variables = variables(level = 1))
 group_model <- model(
   ref_mortality = reference,
-  covariates = covariates(a = .i$group == "a",
+  variables = variables(a = .i$group == "a",
                           b = .i$group == "b",
                           c = .i$group == "c")
 )
@@ -51,12 +51,12 @@ group_model <- model(
 # candidate cannot be fitted at all.
 collinear_model <- model(
   ref_mortality = reference,
-  covariates = covariates(level = 1, group_a = .i$group == "a", again = 1)
+  variables = variables(level = 1, group_a = .i$group == "a", again = 1)
 )
 
 two <- function(...) {
   compare_models(group_data, models = list(level = level_model, group = group_model),
-                 settings = basis, ...)
+                 weight = 1, overdispersion = 1, settings = basis, ...)
 }
 
 # ---- the shape of the answer -----------------------------------------------
@@ -100,7 +100,7 @@ test_that("the fits stay alongside the rows they rank", {
   # is what it did before the input order was turned round, and it passed with the
   # reordering of `fits` removed entirely.
   comparison <- compare_models(group_data,
-                               models = list(group = group_model, level = level_model),
+                               models = list(group = group_model, level = level_model), weight = 1, overdispersion = 1,
                                settings = basis)
   expect_identical(rownames(comparison$table), c("level", "group"))
 
@@ -127,16 +127,16 @@ test_that("best_fit() returns the winner", {
 })
 
 test_that("best_fit() refuses anything that is not a comparison", {
-  expect_error(best_fit(fit(group_data, level_model, settings = basis)),
+  expect_error(best_fit(fit_model(group_data, level_model, weight = 1, overdispersion = 1, settings = basis)),
                "must be a `model_comparison`")
 })
 
-# ---- the same answer as fit() ----------------------------------------------
+# ---- the same answer as fit_model() ----------------------------------------------
 
 test_that("a candidate is fitted exactly as it would have been alone", {
   comparison <- two()
-  alone <- list(level = fit(group_data, level_model, settings = basis),
-                group = fit(group_data, group_model, settings = basis))
+  alone <- list(level = fit_model(group_data, level_model, weight = 1, overdispersion = 1, settings = basis),
+                group = fit_model(group_data, group_model, weight = 1, overdispersion = 1, settings = basis))
 
   # TO THE BIT, and every field. `compare_models()` computes nothing itself, so
   # anything that differs here is a difference in how the candidate was fitted.
@@ -151,7 +151,7 @@ test_that("the penalty is the term count for an indicator weight", {
   comparison <- compare_models(
     group_data,
     models = list(level = level_model, group = group_model),
-    weight = .i$group != "z",
+    weight = .i$group != "z", overdispersion = 1,
     settings = basis
   )
 
@@ -170,7 +170,7 @@ test_that("overdispersion scales the fit term and leaves the penalty alone", {
   # maximum is, so a tight tolerance and a tolerance-sized comparison.
   one <- two(L_tolerance = 1e-12)
   ten <- compare_models(group_data,
-                        models = list(level = level_model, group = group_model),
+                        models = list(level = level_model, group = group_model), weight = 1,
                         overdispersion = 10, L_tolerance = 1e-12)
 
   expect_equal(ten$table$p, one$table$p)
@@ -192,14 +192,14 @@ test_that("Z from a test mortality is the same for every candidate", {
   # different reference mortalities; a Z read from the reference would differ
   # between them and destroy the comparability it exists to provide.
   other <- model(ref_mortality = mortality_const(log_mu = -2),
-                 covariates = covariates(level = 1))
+                 variables = variables(level = 1))
   comparison <- compare_models(group_data,
                                models = list(low = level_model, high = other),
-                               weight = .i$pension,
+                               weight = .i$pension, overdispersion = 1,
                                test_mortality = mortality_const(log_mu = -3),
                                settings = basis)
 
-  expected <- fit(group_data, level_model, weight = .i$pension,
+  expected <- fit_model(group_data, level_model, weight = .i$pension, overdispersion = 1,
                   test_mortality = mortality_const(log_mu = -3), settings = basis)$Z
 
   expect_equal(comparison$Z, expected)
@@ -209,17 +209,17 @@ test_that("Z from a test mortality is the same for every candidate", {
 
   # AND THE SHARED Z IS THE ONE THEY WERE FITTED AT. The `$Z` field is written by
   # the comparison rather than read back from the run, so it agrees with itself
-  # however Z was obtained; only this identity against `fit()` can tell a shared Z
+  # however Z was obtained; only this identity against `fit_model()` can tell a shared Z
   # from one taken per candidate from its own reference mortality.
   expect_identical(comparison$fits[["low"]],
-                   fit(group_data, level_model, weight = .i$pension,
+                   fit_model(group_data, level_model, weight = .i$pension, overdispersion = 1,
                        test_mortality = mortality_const(log_mu = -3), settings = basis))
 })
 
 test_that("Z as a number reaches every candidate", {
   comparison <- compare_models(group_data,
                                models = list(level = level_model, group = group_model),
-                               weight = .i$pension, Z = 2.5, settings = basis)
+                               weight = .i$pension, overdispersion = 1, Z = 2.5, settings = basis)
 
   expect_identical(comparison$Z, 2.5)
   expect_true(all(vapply(comparison$fits, function(x) identical(x$Z, 2.5), logical(1L))))
@@ -227,14 +227,14 @@ test_that("Z as a number reaches every candidate", {
   # AND IT REACHES THE ENGINE, not merely the reported field. Z divides L and p
   # alike, so a Z that was recorded but not passed on would leave every number in
   # the table on the wrong scale while `$Z` still read 2.5. Only a comparison with
-  # `fit()` at the same Z can see that, and it holds to the bit.
+  # `fit_model()` at the same Z can see that, and it holds to the bit.
   expect_identical(comparison$fits[["level"]],
-                   fit(group_data, level_model, weight = .i$pension, Z = 2.5,
+                   fit_model(group_data, level_model, weight = .i$pension, overdispersion = 1, Z = 2.5,
                        settings = basis))
 })
 
 test_that("a weighted comparison falls back on the default mortality, once", {
-  # It used to refuse. Now it measures Z on `default_mortality()`, and it does so
+  # It used to refuse. Now it measures Z on `mortality_default()`, and it does so
   # a SINGLE time however many candidates there are, which is the whole
   # mechanical reason this function exists.
   runs <- 0L
@@ -249,11 +249,11 @@ test_that("a weighted comparison falls back on the default mortality, once", {
   comparison <- compare_models(group_data,
                                models = list(level = level_model, group = group_model,
                                              again = level_model),
-                               weight = .i$pension, settings = basis)
+                               weight = .i$pension, overdispersion = 1, settings = basis)
 
   expect_identical(runs, 1L)
   expect_equal(comparison$Z,
-               fit(group_data, level_model, weight = .i$pension, settings = basis)$Z)
+               fit_model(group_data, level_model, weight = .i$pension, overdispersion = 1, settings = basis)$Z)
   expect_false(isTRUE(all.equal(comparison$Z, 1)))
 })
 
@@ -273,11 +273,11 @@ test_that("the diagnostic pass happens once, whatever the weight", {
     compare_models(group_data,
                    models = list(level = level_model, group = group_model,
                                  again = level_model),
-                   settings = basis, ...)
+                   overdispersion = 1, settings = basis, ...)
     runs
   }
 
-  expect_identical(count(), 1L)
+  expect_identical(count(weight = 1), 1L)
   expect_identical(count(weight = .i$pension), 1L)
 })
 
@@ -397,14 +397,14 @@ test_that("the header's interval carries the user's overdispersion", {
 test_that("the header names the include, the weight and the test mortality given", {
   comparison <- compare_models(group_data, models = list(level = level_model),
                                include = include(.i$group != "c"),
-                               weight = .i$pension,
-                               test_mortality = gompertz_mortality(slope_x = 0.2),
+                               weight = .i$pension, overdispersion = 1,
+                               test_mortality = mortality_gompertz(slope_x = 0.2),
                                settings = basis)
   shown <- capture.output(print(comparison))
 
   # WHAT THE USER WROTE, which identifies a mortality where the object cannot:
   # `it_deparse()` renders an obj leaf as `<mortality_expr>`.
-  expect_true(any(grepl("gompertz_mortality\\(slope_x = 0.2\\)", shown)))
+  expect_true(any(grepl("mortality_gompertz\\(slope_x = 0.2\\)", shown)))
   expect_true(any(grepl("include\\(.i\\$group != \"c\"\\)", shown, fixed = FALSE)))
   expect_true(any(grepl("weight          .i\\$pension", shown)))
 
@@ -415,10 +415,10 @@ test_that("the header names the include, the weight and the test mortality given
 # ---- a failing candidate ---------------------------------------------------
 
 test_that("a candidate that cannot be fitted does not destroy the comparison", {
-  # `fit()` raises, because a fit returns a fit or it fails. A comparison must
+  # `fit_model()` raises, because a fit returns a fit or it fails. A comparison must
   # not: one bad candidate out of fifty cannot be allowed to take the other
   # forty-nine with it.
-  expect_error(fit(group_data, collinear_model, settings = basis), "not identifiable")
+  expect_error(fit_model(group_data, collinear_model, weight = 1, overdispersion = 1, settings = basis), "not identifiable")
 
   # ASSIGNED INSIDE `expect_warning()`, which returns the condition rather than
   # the value of the expression.
@@ -426,7 +426,7 @@ test_that("a candidate that cannot be fitted does not destroy the comparison", {
     comparison <- compare_models(group_data,
                                  models = list(level = level_model,
                                                broken = collinear_model,
-                                               group = group_model),
+                                               group = group_model), weight = 1, overdispersion = 1,
                                  settings = basis),
     "1 of 3 candidates could not be fitted"
   )
@@ -443,20 +443,20 @@ test_that("a candidate that cannot be fitted does not destroy the comparison", {
 
   # The other two are unaffected, to the bit.
   expect_identical(comparison$fits[["level"]],
-                   fit(group_data, level_model, settings = basis))
+                   fit_model(group_data, level_model, weight = 1, overdispersion = 1, settings = basis))
   expect_true(is_fit(comparison$fits[["group"]]))
   expect_true(is_fit(best_fit(comparison)))
 })
 
-test_that("the failure carries fit()'s diagnosis, not just its status", {
+test_that("the failure carries fit_model()'s diagnosis, not just its status", {
   comparison <- suppressWarnings(
     compare_models(group_data,
-                   models = list(level = level_model, broken = collinear_model),
+                   models = list(level = level_model, broken = collinear_model), weight = 1, overdispersion = 1,
                    settings = basis)
   )
 
   expect_identical(names(comparison$failures), "broken")
-  # The whole message `fit()` would have raised, which names the term and what it
+  # The whole message `fit_model()` would have raised, which names the term and what it
   # duplicates. Reporting only `not_identifiable` would throw that away.
   expect_match(comparison$failures[["broken"]], "Term 3 \\(again\\)")
   expect_match(comparison$failures[["broken"]], "\\[1\\] level")
@@ -464,7 +464,7 @@ test_that("the failure carries fit()'s diagnosis, not just its status", {
 
 test_that("a comparison in which nothing converged has no best fit", {
   comparison <- suppressWarnings(
-    compare_models(group_data, models = list(broken = collinear_model), settings = basis)
+    compare_models(group_data, models = list(broken = collinear_model), weight = 1, overdispersion = 1, settings = basis)
   )
 
   expect_identical(comparison$table$L_P, NA_real_)
@@ -479,7 +479,7 @@ test_that("a failure to converge is a candidate failure too", {
   # iterations does, and is a different status down a different path.
   comparison <- suppressWarnings(
     compare_models(group_data,
-                   models = list(level = level_model, group = group_model),
+                   models = list(level = level_model, group = group_model), weight = 1, overdispersion = 1,
                    max_iterations = 1, settings = basis)
   )
 
@@ -491,24 +491,24 @@ test_that("a failure to converge is a candidate failure too", {
 # ---- the candidate list ----------------------------------------------------
 
 test_that("compare_models() refuses a list that is not models", {
-  expect_error(compare_models(group_data, settings = basis), "`models` is required")
-  expect_error(compare_models(group_data, models = level_model, settings = basis),
+  expect_error(compare_models(group_data, settings = basis, weight = 1, overdispersion = 1), "`models` is required")
+  expect_error(compare_models(group_data, models = level_model, weight = 1, overdispersion = 1, settings = basis),
                "must be a list of `model` objects")
-  expect_error(compare_models(group_data, models = list(), settings = basis),
+  expect_error(compare_models(group_data, models = list(), weight = 1, overdispersion = 1, settings = basis),
                "nothing to compare")
-  expect_error(compare_models(group_data, models = list(level_model, reference),
+  expect_error(compare_models(group_data, models = list(level_model, reference), weight = 1, overdispersion = 1,
                               settings = basis),
                "`models\\[\\[2\\]\\]` is not a `model`")
 })
 
 test_that("candidates with no name are labelled by position", {
-  comparison <- compare_models(group_data, models = list(level_model, group_model),
+  comparison <- compare_models(group_data, models = list(level_model, group_model), weight = 1, overdispersion = 1,
                               settings = basis)
   expect_identical(sort(rownames(comparison$table)), c("model_1", "model_2"))
 })
 
 test_that("a named and an unnamed candidate can be mixed", {
-  comparison <- compare_models(group_data, models = list(level = level_model, group_model),
+  comparison <- compare_models(group_data, models = list(level = level_model, group_model), weight = 1, overdispersion = 1,
                               settings = basis)
   expect_identical(sort(rownames(comparison$table)), c("level", "model_2"))
 })
@@ -517,7 +517,7 @@ test_that("candidates may not share a name", {
   # The name indexes `fits`, so a duplicate would make one of the two candidates
   # unreachable.
   expect_error(
-    compare_models(group_data, models = list(m = level_model, m = group_model),
+    compare_models(group_data, models = list(m = level_model, m = group_model), weight = 1, overdispersion = 1,
                    settings = basis),
     "`m` is used more than once"
   )
@@ -526,7 +526,7 @@ test_that("candidates may not share a name", {
 test_that("a comparison of one candidate is allowed", {
   # Degenerate, but a comparison is often built programmatically and refusing it
   # would break a loop that happens to produce one candidate.
-  comparison <- compare_models(group_data, models = list(only = level_model),
+  comparison <- compare_models(group_data, models = list(only = level_model), weight = 1, overdispersion = 1,
                                settings = basis)
   expect_identical(nrow(comparison$table), 1L)
   expect_true(is_fit(best_fit(comparison)))
@@ -535,25 +535,27 @@ test_that("a comparison of one candidate is allowed", {
 # ---- the shared arguments --------------------------------------------------
 
 test_that("include narrows the population every candidate sees", {
-  comparison <- compare_models(group_data, models = list(level = level_model),
+  comparison <- compare_models(group_data, models = list(level = level_model), weight = 1, overdispersion = 1,
                                include = include(.i$group == "a"), settings = basis)
   expect_identical(comparison$fits[["level"]],
-                   fit(group_data, level_model, include = include(.i$group == "a"),
+                   fit_model(group_data, level_model, weight = 1, overdispersion = 1, include = include(.i$group == "a"),
                        settings = basis))
 })
 
 test_that("compare_models() takes one include, not a breakdown", {
   expect_error(
-    compare_models(group_data, models = list(level = level_model),
+    compare_models(group_data, models = list(level = level_model), weight = 1, overdispersion = 1,
                    include = includes(include(.i$group == "a"), include(.i$group == "b")),
                    settings = basis),
     "takes a single `include`"
   )
 })
 
-test_that("overdispersion is required, as everywhere else", {
-  expect_error(compare_models(group_data, models = list(level = level_model)),
+test_that("weight and overdispersion are required, as everywhere else", {
+  expect_error(compare_models(group_data, models = list(level = level_model), weight = 1),
                "`overdispersion` is required")
+  expect_error(compare_models(group_data, models = list(level = level_model), overdispersion = 1),
+               "`weight` is required")
 })
 
 test_that("there is no `start` argument, and every candidate begins at zero", {
@@ -562,20 +564,20 @@ test_that("there is no `start` argument, and every candidate begins at zero", {
   # a list, since candidates differ in term count. A user who needs the iteration
   # to begin somewhere else translates `log mu^ref` instead.
   expect_false("start" %in% names(formals(compare_models)))
-  expect_true("start" %in% names(formals(fit)))
+  expect_true("start" %in% names(formals(fit_model)))
 
-  # And the engine is reached with zeros, which is the same answer `fit()` gives
+  # And the engine is reached with zeros, which is the same answer `fit_model()` gives
   # with its own default -- to the bit.
   comparison <- two()
   expect_identical(comparison$fits[["level"]],
-                   fit(group_data, level_model, start = 0, settings = basis))
+                   fit_model(group_data, level_model, weight = 1, overdispersion = 1, start = 0, settings = basis))
 })
 
 test_that("a bad numerical setting is the caller's error, not a candidate failure", {
   # Nothing to record against a candidate here: the method itself is wrong, so
   # every candidate would fail the same way and raising is right.
   expect_error(
-    compare_models(group_data, models = list(level = level_model),
+    compare_models(group_data, models = list(level = level_model), weight = 1, overdispersion = 1,
                    armijo = 0.5, settings = basis),
     "strictly between 0 and 0.5"
   )
@@ -606,7 +608,7 @@ test_that("print() shows the ranking, the scale and any diagnosis", {
 test_that("print() counts the failures and explains them", {
   comparison <- suppressWarnings(
     compare_models(group_data,
-                   models = list(level = level_model, broken = collinear_model),
+                   models = list(level = level_model, broken = collinear_model), weight = 1, overdispersion = 1,
                    settings = basis)
   )
   shown <- capture.output(print(comparison))
@@ -619,30 +621,30 @@ test_that("print() counts the failures and explains them", {
 })
 
 test_that("a candidate the list does not name takes its model's own name", {
-  named_level <- model(reference, covariates(level = 1), name = "level")
-  named_group <- model(reference, covariates(a = .i$group == "a", b = .i$group == "b",
+  named_level <- model(reference, variables(level = 1), name = "level")
+  named_group <- model(reference, variables(a = .i$group == "a", b = .i$group == "b",
                                              c = .i$group == "c"), name = "group")
-  comparison <- compare_models(group_data, models = list(named_level, named_group),
+  comparison <- compare_models(group_data, models = list(named_level, named_group), weight = 1, overdispersion = 1,
                               settings = basis)
   expect_identical(sort(rownames(comparison$table)), c("group", "level"))
   expect_identical(sort(names(comparison$fits)), c("group", "level"))
 })
 
 test_that("the list's name wins over the model's own, and position fills the rest", {
-  named_level <- model(reference, covariates(level = 1), name = "level")
+  named_level <- model(reference, variables(level = 1), name = "level")
   comparison <- compare_models(group_data,
-                               models = list(from_list = named_level, group_model),
+                               models = list(from_list = named_level, group_model), weight = 1, overdispersion = 1,
                                settings = basis)
   expect_identical(sort(rownames(comparison$table)), c("from_list", "model_2"))
 })
 
 test_that("two models carrying the same name may not be compared unnamed", {
-  twin_a <- model(reference, covariates(level = 1), name = "twin")
-  twin_b <- model(reference, covariates(a = .i$group == "a"), name = "twin")
-  expect_error(compare_models(group_data, models = list(twin_a, twin_b), settings = basis),
+  twin_a <- model(reference, variables(level = 1), name = "twin")
+  twin_b <- model(reference, variables(a = .i$group == "a"), name = "twin")
+  expect_error(compare_models(group_data, models = list(twin_a, twin_b), weight = 1, overdispersion = 1, settings = basis),
                "`twin` is used more than once")
   # Naming them in the list is the way out.
-  comparison <- compare_models(group_data, models = list(a = twin_a, b = twin_b),
+  comparison <- compare_models(group_data, models = list(a = twin_a, b = twin_b), weight = 1, overdispersion = 1,
                                settings = basis)
   expect_identical(sort(rownames(comparison$table)), c("a", "b"))
 })

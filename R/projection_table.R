@@ -5,8 +5,8 @@
 # Copyright (c) Tim Gordon
 
 # Not `logmu_function`s, for the reason given at the top of `base_table.R`.
-q_projection_table_class <- c("q_projection_table", "projection_table")
-log_mu_projection_table_class <- c("log_mu_projection_table", "projection_table")
+projection_table_q_class <- c("projection_table_q", "projection_table")
+projection_table_log_mu_class <- c("projection_table_log_mu", "projection_table")
 
 #' Create a mortality projection table
 #'
@@ -16,12 +16,12 @@ log_mu_projection_table_class <- c("log_mu_projection_table", "projection_table"
 #' [mortality_table()].
 #'
 #' Only differences in \eqn{P} between periods matter. For a base table with
-#' \eqn{\log\mu^B_x}{log mu^B_x} as at \eqn{t_B}, a `log_mu_projection_table`
+#' \eqn{\log\mu^B_x}{log mu^B_x} as at \eqn{t_B}, a `projection_table_log_mu`
 #' gives
 #'
 #' \deqn{\log\mu_{xt} = \log\mu^B_x + P_{xt} - P_{x t_B}}{log mu_xt = log mu^B_x + P_xt - P_x,t_B}
 #'
-#' and a `q_projection_table` gives
+#' and a `projection_table_q` gives
 #'
 #' \deqn{q_{xt} = q^B_x \exp(P_{xt} - P_{x t_B})}{q_xt = q^B_x exp(P_xt - P_x,t_B)}
 #'
@@ -43,7 +43,7 @@ log_mu_projection_table_class <- c("log_mu_projection_table", "projection_table"
 #' The as-at date must lie within the projection's periods. The two grids
 #' need not line up.
 #'
-#' `as_q_projection_table()` and `as_log_mu_projection_table()` make a
+#' `as_projection_table_q()` and `as_projection_table_log_mu()` make a
 #' projection from a [mortality_table()] with the same grid, setting
 #' \eqn{P = \log q}{P = log q}, where \eqn{q = 1 - \exp(-\mu)}, and
 #' \eqn{P = \log\mu}{P = log mu} respectively.
@@ -58,7 +58,7 @@ log_mu_projection_table_class <- c("log_mu_projection_table", "projection_table"
 #' @returns A `projection_table`.
 #' @examples
 #' base <- base_table(x_start = 60, as_at = 2020, log_mu = c(-5, -4.9, -4.8), name = "base")
-#' improving <- log_mu_projection_table(
+#' improving <- projection_table_log_mu(
 #'   x_start = 60,
 #'   t_start = 2020,
 #'   log_factor = outer(rep(1, 3), -0.02 * (0:10)),
@@ -72,32 +72,32 @@ NULL
 
 #' @rdname projection_table
 #' @export
-q_projection_table <- function(x_start, t_start, log_factor, name = NULL) {
-  new_projection_table(x_start, t_start, log_factor, name, q_projection_table_class)
+projection_table_q <- function(x_start, t_start, log_factor, name = NULL) {
+  new_projection_table(x_start, t_start, log_factor, name, projection_table_q_class)
 }
 
 #' @rdname projection_table
 #' @export
-log_mu_projection_table <- function(x_start, t_start, log_factor, name = NULL) {
-  new_projection_table(x_start, t_start, log_factor, name, log_mu_projection_table_class)
+projection_table_log_mu <- function(x_start, t_start, log_factor, name = NULL) {
+  new_projection_table(x_start, t_start, log_factor, name, projection_table_log_mu_class)
 }
 
 #' @rdname projection_table
 #' @export
-as_q_projection_table <- function(x) {
+as_projection_table_q <- function(x) {
   ensure_is_mortality_table(x)
   log_factor <- log(q_from_log_mu(table_values(x)))
   if (!is_finite_matrix_of_double(log_factor)) {
     stop("The log q implied by `x` must all be finite.", call. = FALSE)
   }
-  projection_like(x, log_factor, q_projection_table_class)
+  projection_like(x, log_factor, projection_table_q_class)
 }
 
 #' @rdname projection_table
 #' @export
-as_log_mu_projection_table <- function(x) {
+as_projection_table_log_mu <- function(x) {
   ensure_is_mortality_table(x)
-  projection_like(x, table_values(x), log_mu_projection_table_class)
+  projection_like(x, table_values(x), projection_table_log_mu_class)
 }
 
 new_projection_table <- function(x_start, t_start, log_factor, name, class) {
@@ -281,7 +281,7 @@ project_base_table <- function(base, projection) {
     times = period_count
   )
 
-  log_mu <- if (inherits(projection, "q_projection_table")) {
+  log_mu <- if (inherits(projection, "projection_table_q")) {
     q <- cap_q(q_from_log_mu(grid_log_mu_base) * exp(log_factor_change))
     log_mu_from_q(q)
   } else {

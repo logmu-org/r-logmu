@@ -11,12 +11,12 @@ diagnose(
   exp_data,
   x,
   breakdown = NULL,
-  include,
   weight,
+  overdispersion = NULL,
+  include,
   val_relevance,
   val_distance,
   settings = NULL,
-  overdispersion = NULL,
   time_scale = NULL,
   time_scale_override = NULL,
   threads = cpp_veil_default_threads()
@@ -38,14 +38,16 @@ labelled by its model's \code{name} where it has one and \code{fit} otherwise.}
 \item{breakdown}{An \code{include}, an \code{\link[=includes]{includes()}}, a list of either, or \code{NULL}.
 See \emph{Breakdowns}.}
 
+\item{weight, overdispersion}{As in \code{\link[=aev]{aev()}}. Each defaults to the fit's own,
+which is why neither is required here. Give \code{weight = 1} for lives.}
+
 \item{include}{The population. Defaults to the one the fit was run over.}
 
-\item{weight, val_relevance, val_distance}{Pronoun expressions, as in \code{\link[=aev]{aev()}}.
-Each defaults to what the fit was run with; give \code{NULL} to run without.}
+\item{val_relevance, val_distance}{Pronoun expressions, as in \code{\link[=aev]{aev()}}. Each
+defaults to what the fit was run with; give \code{NULL} to run without.}
 
-\item{settings, overdispersion, time_scale, time_scale_override}{As in
-\code{\link[=aev]{aev()}}. The overdispersion defaults to the fit's own, and the integration
-interval to the one the fit used.}
+\item{settings, time_scale, time_scale_override}{As in \code{\link[=aev]{aev()}}. The
+integration interval defaults to the one the fit used.}
 
 \item{threads}{The number of worker threads.}
 
@@ -55,7 +57,7 @@ interval to the one the fit used.}
 \value{
 \code{diagnose()} returns a \code{diagnosis}, whose fields are \code{candidates} (one entry
 per converged candidate, best first, each holding \code{summary} -- the
-\link[=fit]{summary()} of its fit -- and \code{aev}, a list of one \code{\link[=aev]{aev()}} per
+\link[=fit_model]{summary()} of its fit -- and \code{aev}, a list of one \code{\link[=aev]{aev()}} per
 breakdown), \code{breakdowns} (the breakdown labels), \code{labels} (the include and
 weight the diagnostics were run with, as text), \code{overdispersion}, and
 \code{pv_impact}, which is \code{NULL} until present-value impacts exist.
@@ -96,7 +98,7 @@ data <- exp_data(
     birth     = datey::datey(c(1945, 1950, 1955, 1940, 1948, 1952, 1938, 1960, 1943)),
     male      = c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE),
     sex       = encode(c("m", "f", "m", "f", "m", "m", "f", "m", "f"),
-                       categorical(labels = c("f", "m"))),
+                       category_domain(labels = c("f", "m"))),
     E2R_start = datey::datey(rep(2015, 9)),
     E2R_end   = datey::datey(c(2020, 2018, 2020, 2019, 2020, 2020, 2020, 2017, 2020)),
     E2R_died  = c(TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE)
@@ -105,15 +107,17 @@ data <- exp_data(
   exp_end   = datey::datey(2020)
 )
 
-reference <- gompertz_mortality(slope_t = 0)
+reference <- mortality_gompertz(slope_t = 0)
 comparison <- compare_models(
   data,
-  list(level = model(reference, covariates(level = 1)),
-       sex   = model(reference, covariates(male = .i$male, female = !.i$male))),
-  overdispersion = 1
+  list(level = model(reference, variables(level = 1)),
+       sex   = model(reference, variables(male = .i$male, female = !.i$male))),
+  weight = 1, overdispersion = 1
 )
 
-d <- diagnose(data, comparison,
-              breakdown = list(sex = categories(.i$sex, "m", "f"), age = ages(55, 85, by = 15)))
+d <- diagnose(
+  data, comparison,
+  breakdown = list(sex = by_category(.i$sex, "m", "f"), age = by_age(55, 85, width = 15))
+)
 d
 }

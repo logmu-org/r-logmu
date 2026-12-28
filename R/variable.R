@@ -20,10 +20,14 @@ static_variable_class <- c("static_variable", "variable", "logmu_function")
 #' Construct one from a pronoun expression or a `~` formula. The constructors
 #' return the **most specific** type they can prove: a time-invariant
 #' expression becomes a `static_variable`, and one that is also structurally
-#' logical becomes an `indicator`. `static_variable()` additionally asserts that
-#' the expression does not use `.t` (and fails if it does); `indicator()`
-#' asserts a \eqn{\{0,1\}} value. So `variable(.i$pension)` is a
-#' `static_variable` and `variable(.i$pension > 0)` is an `indicator`.
+#' logical becomes an `indicator`. So `variable(.i$pension)` is a
+#' `static_variable` and `variable(.i$pension > 0)` is an `indicator`, and no
+#' separate constructor is needed for either. `indicator()` additionally
+#' asserts a \eqn{\{0,1\}} value.
+#'
+#' A variable must be smooth in time, because the numerical integration relies
+#' on it. A step in `.t` or `.x` is not a variable; to limit a calculation to a
+#' period, use an [include()].
 #'
 #' `value()` evaluates the variable against a single individual's facts `.i`
 #' (a named list) and a time vector `.t`. It is the plain-R reference path for
@@ -36,14 +40,14 @@ static_variable_class <- c("static_variable", "variable", "logmu_function")
 #' @param .t A vector of `datey` (omit for a time-invariant variable).
 #' @param ... Unused.
 #' @returns
-#' `variable()` and `static_variable()` return a `variable` (the latter also
-#' classed `static_variable`).
+#' `variable()` returns a `variable`, also classed `static_variable` when it
+#' does not depend on time.
 #'
 #' `is_variable()` and `is_static_variable()` return a scalar `logical`.
 #'
 #' `value()` returns a vector aligned to `.t`.
 #' @examples
-#' amounts <- static_variable(.i$pension)
+#' amounts <- variable(.i$pension)
 #' value(amounts, .i = list(pension = 1000))
 #'
 #' v <- variable(.i$pension * 2)
@@ -62,7 +66,7 @@ new_variable <- function(ast, static) {
 # Return the narrowest concept type provable for `ast`:
 #   uses .t                      -> variable
 #   time-invariant, logical      -> indicator
-#   time-invariant, categorical  -> categorical_variable
+#   time-invariant, categorical  -> category
 #   time-invariant, otherwise    -> static_variable
 # (A time-invariant numeric expression that is really {0,1} cannot be proven so
 # structurally; it stays a static_variable here and may still be optimised once
@@ -70,7 +74,7 @@ new_variable <- function(ast, static) {
 it_specialise <- function(ast) {
   if (it_uses_t(ast)) return(new_variable(ast, static = FALSE))
   if (it_is_logical(ast)) return(new_indicator(ast))
-  if (it_is_categorical(ast)) return(new_categorical_variable(ast))
+  if (it_is_category(ast)) return(new_category(ast))
   new_variable(ast, static = TRUE)
 }
 
@@ -78,17 +82,6 @@ it_specialise <- function(ast) {
 #' @export
 variable <- function(expr) {
   it_specialise(it_capture(substitute(expr), parent.frame()))
-}
-
-#' @rdname variable
-#' @export
-static_variable <- function(expr) {
-  ast <- it_capture(substitute(expr), parent.frame())
-  if (it_uses_t(ast)) {
-    stop("A `static_variable` must not depend on time `.t`; use `variable()` instead.",
-         call. = FALSE)
-  }
-  it_specialise(ast)
 }
 
 #' @rdname variable

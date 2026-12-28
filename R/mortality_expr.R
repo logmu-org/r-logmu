@@ -31,7 +31,7 @@ mortality <- function(expr) {
 }
 
 # The body of `mortality()`, shared with `model()` and with the mortality a
-# `fit()` hands back. All three build a mortality from an AST captured
+# `fit_model()` hands back. All three build a mortality from an AST captured
 # elsewhere, so there is one rule about what may appear in one rather than three
 # that have to agree.
 mortality_from_ast <- function(ast) {

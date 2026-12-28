@@ -26,7 +26,7 @@ test_that("a table's terminal age is the row after the last, plus half a year fo
 test_that("terminal_age() refuses anything but a table and points to terminal()", {
   pointer <- "use `terminal\\(x, \\.i\\)`"
   expect_error(terminal_age(mortality_const(log_mu = -4)), pointer)
-  expect_error(terminal_age(gompertz_mortality()), pointer)
+  expect_error(terminal_age(mortality_gompertz()), pointer)
   base <- mortality_const(log_mu = -4)
   expect_error(terminal_age(mortality(base + 0.1)), pointer)
   expect_error(terminal_age(42), pointer)
@@ -41,7 +41,7 @@ test_that("a table's terminal date is each birth plus its terminal age", {
 
 test_that("a mortality with no terminal age gives the last valid date, once per individual", {
   expect_identical(terminal(mortality_const(log_mu = -4), births), rep(none, 2L))
-  expect_identical(terminal(gompertz_mortality(), births), rep(none, 2L))
+  expect_identical(terminal(mortality_gompertz(), births), rep(none, 2L))
   base <- mortality_const(log_mu = -4)
   expect_identical(terminal(mortality(base + 0.05), births), rep(none, 2L))
 })

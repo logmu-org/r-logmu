@@ -5,7 +5,7 @@
 # Copyright (c) Tim Gordon
 
 # ============================================================================
-# simulate -- experience data from a known mortality
+# simulate_exp_data -- experience data from a known mortality
 # ============================================================================
 #
 # The one thing a real dataset can never offer is the truth behind it. This
@@ -62,7 +62,7 @@
 #' The targets are drawn with R's own generator, so `set.seed()` before the
 #' call, or the `seed` argument, makes the result repeatable.
 #'
-#' @param object The `mortality` to simulate from: any mortality, including a
+#' @param mortality The `mortality` to simulate from: any mortality, including a
 #'   fitted model's `$mortality` and a [mortality()] expression switching on
 #'   the population's columns.
 #' @param nsim How many datasets to draw. One returns an `exp_data`; more
@@ -72,46 +72,44 @@
 #' @param exp_start,exp_end The experience period, as `datey`s or years.
 #' @param time_scale,time_scale_override The step of the hazard grid, as in
 #'   [settings()]: `time_scale` is the coarsest allowed, and is refined to the
-#'   scale `object` declares, while `time_scale_override` is the step itself.
+#'   scale `mortality` declares, while `time_scale_override` is the step itself.
 #'   Give one or the other.
-#' @param ... Ignored.
 #' @returns An [exp_data()], or a list of `nsim` of them.
 #' @examples
 #' set.seed(1)
 #' lives <- data.frame(
 #'   birth   = datey::datey(2015 - sample(60:85, 500, replace = TRUE)),
 #'   sex     = encode(sample(c("male", "female"), 500, replace = TRUE),
-#'                    categorical(labels = c("female", "male"))),
+#'                    category_domain(labels = c("female", "male"))),
 #'   pension = round(rlnorm(500, log(12000), 0.7))
 #' )
 #'
-#' male <- gompertz_mortality(log_mu_0 = -3.6)
-#' female <- gompertz_mortality(log_mu_0 = -4.0)
+#' male <- mortality_gompertz(log_mu_0 = -3.6)
+#' female <- mortality_gompertz(log_mu_0 = -4.0)
 #' truth <- mortality(if (.i$sex == "male") male else female)
 #'
-#' data <- simulate(truth, lives = lives,
+#' data <- simulate_exp_data(truth, lives = lives,
 #'                  exp_start = datey::datey(2015), exp_end = datey::datey(2020))
 #' data
 #'
 #' # The data is neutral against the mortality that made it, within noise.
-#' aev(data, mortality = truth, overdispersion = 1)
-#' @name simulate
+#' aev(data, mortality = truth, weight = 1, overdispersion = 1)
+#' @name simulate_exp_data
 NULL
 
-#' @rdname simulate
-#' @importFrom stats simulate
+#' @rdname simulate_exp_data
 #' @export
-simulate.mortality <- function(object,
-                               nsim = 1,
-                               seed = NULL,
-                               lives,
-                               exp_start,
-                               exp_end,
-                               time_scale = default_time_scale,
-                               time_scale_override = NULL,
-                               ...) {
+simulate_exp_data <- function(mortality,
+                              nsim = 1,
+                              seed = NULL,
+                              lives,
+                              exp_start,
+                              exp_end,
+                              time_scale = default_time_scale,
+                              time_scale_override = NULL) {
 
-  ensure_is_mortality(object)
+  if (missing(mortality)) stop("`mortality` is required.", call. = FALSE)
+  ensure_is_mortality(mortality)
   if (missing(lives)) stop("`lives` is required.", call. = FALSE)
   if (missing(exp_start) || missing(exp_end)) {
     stop("`exp_start` and `exp_end` are required.", call. = FALSE)
@@ -128,10 +126,10 @@ simulate.mortality <- function(object,
     list(clicks = time_scale_clicks(time_scale), exact = FALSE)
   clicks <- refine_step(
     list(time_scale_clicks = step$clicks, time_scale_exact = step$exact),
-    object)$time_scale_clicks
+    mortality)$time_scale_clicks
 
   draws <- lapply(seq_len(nsim), function(draw) {
-    simulate_one(object, population, clicks)
+    simulate_one(mortality, population, clicks)
   })
   if (nsim == 1) draws[[1L]] else draws
 }
@@ -216,7 +214,7 @@ simulate_datey <- function(clicks) {
 # double carries every integer to 2^53 exactly, so no sum can overflow.
 # The walk is vectorised over lives and loops over steps, so a population of
 # any size costs one `log_mu()` call per step of the longest window.
-simulate_one <- function(object, population, clicks) {
+simulate_one <- function(mortality, population, clicks) {
   from <- as.double(unclass(population$from))
   to <- as.double(unclass(population$to))
   n <- length(from)
@@ -239,7 +237,7 @@ simulate_one <- function(object, population, clicks) {
     mid <- simulate_midpoint(begin, end)
 
     .i <- lapply(population$columns, function(column) column[active])
-    mu <- exp(log_mu(object, .i, simulate_datey(mid)))
+    mu <- exp(log_mu(mortality, .i, simulate_datey(mid)))
     gained <- mu * width / clicks_per_year
 
     crossed <- hazard[active] + gained >= target[active]

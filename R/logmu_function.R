@@ -50,8 +50,8 @@ stop_logmu_immutable <- function() {
 # operators have an object-level meaning and no others do:
 #
 #   `&`  intersects two subsets (includes and/or indicators) into one;
-#   `*`  distributes a scalar function over a `covariates` list, or crosses two
-#        of them -- and ONLY where one side is a `covariates`;
+#   `*`  distributes a scalar function over a `variables` list, or crosses two
+#        of them -- and ONLY where one side is a `variables`;
 #   `+`  adds a `variation` to a `mortality`, giving a mortality, or to another
 #        `variation`, giving a variation -- and ONLY where one side is a
 #        `variation`. `mortality + mortality` is not a sum that means anything.
@@ -63,8 +63,8 @@ stop_logmu_immutable <- function() {
 # ONE METHOD FOR THE WHOLE FAMILY IS NOT A TIDINESS CHOICE. R's group generics
 # compare the method selected for EACH operand, and if two different ones are
 # found it warns `Incompatible methods` and falls back to the internal default,
-# which errors. So a separate `Ops.covariates` would break
-# `covariates(...) * age_shape` outright, both operands being logmu functions
+# which errors. So a separate `Ops.variables` would break
+# `variables(...) * age_shape` outright, both operands being logmu functions
 # with different methods. Reached through the shared class they resolve to this
 # one and work. (A bare list on the left is fine: it has no method of its own,
 # so this one is selected from the right-hand operand.)
@@ -73,8 +73,8 @@ stop_logmu_immutable <- function() {
 #' @noRd
 Ops.logmu_function <- function(e1, e2) {
   if (identical(.Generic, "&")) return(subset_intersect(e1, e2))
-  if (identical(.Generic, "*") && (is_covariates(e1) || is_covariates(e2))) {
-    return(covariates_multiply(e1, e2))
+  if (identical(.Generic, "*") && (is_variables(e1) || is_variables(e2))) {
+    return(variables_multiply(e1, e2))
   }
   if (identical(.Generic, "+") && nargs() == 2L &&
       (is_variation(e1) || is_variation(e2))) {

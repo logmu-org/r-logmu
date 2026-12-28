@@ -6,13 +6,13 @@
 
 codes_of <- function(x) as.vector(unclass(x))
 
-ab <- categorical(labels = c("a", "b"))
-sex <- categorical(labels = c("female", "male"), name = "sex")
+ab <- category_domain(labels = c("a", "b"))
+sex <- category_domain(labels = c("female", "male"), name = "sex")
 
 test_that("encode() matches text to a domain, with NA as code 0", {
   x <- encode(c("male", NA, "female"), sex)
-  expect_true(is_categorical_encoded(x))
-  expect_false(is_categorical(x))
+  expect_true(is_category_codes(x))
+  expect_false(is_category_domain(x))
   expect_identical(codes_of(x), c(2L, 0L, 1L))
   expect_identical(domain(x), sex)
   expect_identical(codes_of(encode(NA, sex)), 0L)
@@ -26,36 +26,36 @@ test_that("unknown text is an error, not code 0", {
 
 test_that("a factor is read through its labels, and never makes its own domain", {
   status <- factor(c("def", NA, "act"), levels = c("act", "def", "pen"))
-  x <- encode(status, categorical(labels = levels(status)))
+  x <- encode(status, category_domain(labels = levels(status)))
   expect_identical(codes_of(x), c(2L, 0L, 1L))
   expect_error(encode(status), "needs a `domain`")
 })
 
 test_that("encode() refuses numbers and anything else that is not text", {
-  types <- categorical(60)
-  expect_error(encode(c(12, 60), types), "For codes, use categorical_encoded\\(\\)")
-  expect_error(encode(12L, types), "For codes, use categorical_encoded\\(\\)")
+  types <- category_domain(60)
+  expect_error(encode(c(12, 60), types), "For codes, use category_codes\\(\\)")
+  expect_error(encode(12L, types), "For codes, use category_codes\\(\\)")
   expect_error(encode(list("a"), ab), "not an object of class `list`")
-  expect_error(encode("a", "not a domain"), "must be a `categorical` or a naxp")
+  expect_error(encode("a", "not a domain"), "must be a `category_domain` or a naxp")
 })
 
 test_that("encode() of an encoded vector checks its domain", {
   x <- encode(c("a", "b"), ab)
-  expect_identical(encode(x, categorical(labels = c("a", "b"))), x)
-  expect_error(encode(x, categorical(2)), "different domain")
+  expect_identical(encode(x, category_domain(labels = c("a", "b"))), x)
+  expect_error(encode(x, category_domain(2)), "different domain")
 })
 
-test_that("categorical_encoded() takes codes, with 0 for invalid and no NA", {
-  types <- categorical(60, name = "types")
-  x <- categorical_encoded(c(12, 0, 60), types)
+test_that("category_codes() takes codes, with 0 for invalid and no NA", {
+  types <- category_domain(60, name = "types")
+  x <- category_codes(c(12, 0, 60), types)
   expect_identical(codes_of(x), c(12L, 0L, 60L))
   expect_identical(domain(x), types)
-  expect_error(categorical_encoded(61, types), "from 0 to 60")
-  expect_error(categorical_encoded(1.5, types), "whole numbers")
-  expect_error(categorical_encoded(-1, types), "whole numbers")
-  expect_error(categorical_encoded(c(1, NA), types), "no NA")
-  expect_error(categorical_encoded("12", types), "whole numbers")
-  expect_error(categorical_encoded(1, ab$labels), "must be a `categorical`")
+  expect_error(category_codes(61, types), "from 0 to 60")
+  expect_error(category_codes(1.5, types), "whole numbers")
+  expect_error(category_codes(-1, types), "whole numbers")
+  expect_error(category_codes(c(1, NA), types), "no NA")
+  expect_error(category_codes("12", types), "whole numbers")
+  expect_error(category_codes(1, ab$labels), "must be a `category_domain`")
 })
 
 test_that("decode() and as.character() give the text, with NA for code 0", {
@@ -74,7 +74,7 @@ test_that("is.na() and anyNA() are TRUE for code 0", {
 })
 
 test_that("subsetting keeps the domain and never leaves NA", {
-  x <- categorical_encoded(c(1, 2, 3), categorical(3))
+  x <- category_codes(c(1, 2, 3), category_domain(3))
   expect_identical(codes_of(x[2:3]), c(2L, 3L))
   expect_identical(domain(x[2]), domain(x))
   expect_identical(codes_of(x[c(1, 5)]), c(1L, 0L))
@@ -86,7 +86,7 @@ test_that("subsetting keeps the domain and never leaves NA", {
 })
 
 test_that("assignment takes a vector in the same domain, text or NA", {
-  domain <- categorical(labels = c("a", "b", "c"))
+  domain <- category_domain(labels = c("a", "b", "c"))
   x <- encode(c("a", "b"), domain)
   x[2] <- "c"
   expect_identical(decode(x), c("a", "c"))
@@ -99,14 +99,14 @@ test_that("assignment takes a vector in the same domain, text or NA", {
   x[5] <- "a"
   expect_identical(codes_of(x), c(0L, 3L, 1L, 0L, 1L))
   expect_error(x[1] <- "z", "Not a category")
-  expect_error(x[1] <- 2L, "Assign a categorical_encoded")
+  expect_error(x[1] <- 2L, "Assign a category_codes")
   expect_error(x[1] <- encode("a", ab), "different domains")
 })
 
 test_that("c() combines vectors in the same domain only", {
   combined <- c(encode("a", ab), encode(NA, ab), encode("b", ab))
   expect_identical(codes_of(combined), c(1L, 0L, 2L))
-  expect_error(c(encode("a", ab), categorical_encoded(1, categorical(1))), "same domain")
+  expect_error(c(encode("a", ab), category_codes(1, category_domain(1))), "same domain")
 })
 
 test_that("comparison gives TRUE or FALSE only, with code 0 an ordinary code", {
@@ -124,22 +124,22 @@ test_that("comparing with NA, numbers or another domain is an error", {
   expect_error(x == NA_character_, "`is.na\\(\\)` finds it")
   expect_error(x == c("a", NA), "`is.na\\(\\)` finds it")
   expect_error(x == 1L, "only with one in the same domain, or with text")
-  expect_error(x == encode("a", categorical(labels = c("a", "c"))), "different domains")
+  expect_error(x == encode("a", category_domain(labels = c("a", "c"))), "different domains")
   expect_error(x == "c", "Not a category")
 })
 
 test_that("only comparison is defined, and ordering only in an ordered domain", {
   x <- encode(c("a", "b"), ab)
   expect_error(x < "b", "ordered domain")
-  expect_error(x + 1, "not defined for categorical_encoded vectors")
-  expect_error(!x, "not defined for categorical_encoded vectors")
-  expect_error(max(x), "not defined for categorical_encoded vectors")
-  expect_error(sqrt(x), "not defined for categorical_encoded vectors")
+  expect_error(x + 1, "not defined for category_codes vectors")
+  expect_error(!x, "not defined for category_codes vectors")
+  expect_error(max(x), "not defined for category_codes vectors")
+  expect_error(sqrt(x), "not defined for category_codes vectors")
 })
 
 test_that("an ordered domain compares and sorts by its order, with code 0 lowest", {
   # Codes 1..4 are low, unknown, mid, high; unknown is ranked above high.
-  domain <- categorical(labels = c("low", "unknown", "mid", "high"), sorted_codes = c(1, 3, 4, 2))
+  domain <- category_domain(labels = c("low", "unknown", "mid", "high"), sorted_codes = c(1, 3, 4, 2))
   x <- encode(c("high", "unknown", NA, "low", "mid"), domain)
   expect_identical(x < "mid", c(FALSE, FALSE, TRUE, TRUE, FALSE))
   expect_identical(x >= "high", c(TRUE, TRUE, FALSE, FALSE, FALSE))
@@ -169,19 +169,19 @@ test_that("base R tools see a vector through its codes and labels", {
   expect_identical(as.vector(table(x)), c(1L, 2L))
   expect_identical(levels(factor(x)), c("a", "b"))
   frame <- data.frame(status = x)
-  expect_true(is_categorical_encoded(frame$status))
+  expect_true(is_category_codes(frame$status))
   expect_identical(decode(frame$status[2:3]), c("a", "b"))
 })
 
 test_that("forcats::as_factor() gives every category of the domain, in order, and NA for code 0", {
   skip_if_not_installed("forcats")
-  unordered <- categorical(labels = c("low", "high"))
+  unordered <- category_domain(labels = c("low", "high"))
   f <- forcats::as_factor(encode(c("high", NA), unordered))
   expect_identical(levels(f), c("low", "high"))
   expect_identical(as.character(f), c("high", NA))
   expect_false(is.ordered(f))
 
-  ordered <- categorical(labels = c("low", "high", "unknown"), sorted_codes = c(1, 3, 2))
+  ordered <- category_domain(labels = c("low", "high", "unknown"), sorted_codes = c(1, 3, 2))
   x <- encode(c("high", NA, "unknown"), ordered)
   g <- forcats::as_factor(x)
   expect_identical(levels(g), c("low", "unknown", "high"))
@@ -190,9 +190,9 @@ test_that("forcats::as_factor() gives every category of the domain, in order, an
   expect_identical(encode(g, ordered), x)
 })
 
-test_that("a categorical_encoded vector prints its labels, with code 0 marked invalid", {
-  x <- categorical_encoded(c(1, 0), categorical(2, name = "types"))
-  expect_output(print(x), "<categorical_encoded\\[2\\]> types\n\\[1\\] 1 +<invalid \\(0\\)>")
+test_that("a category_codes vector prints its labels, with code 0 marked invalid", {
+  x <- category_codes(c(1, 0), category_domain(2, name = "types"))
+  expect_output(print(x), "<category_codes\\[2\\]> types\n\\[1\\] 1 +<invalid \\(0\\)>")
   expect_identical(format(x), c("1", "<invalid (0)>"))
 })
 

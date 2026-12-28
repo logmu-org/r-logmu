@@ -5,13 +5,13 @@
 # Copyright (c) Tim Gordon
 
 # ============================================================================
-# categorical_encoded -- logmu's own categorical vector, and encode()/decode()
+# category_codes -- logmu's own categorical vector, and encode()/decode()
 # ============================================================================
 #
 # NOT A FACTOR, AND NOT A SUBCLASS OF ONE. A factor's missing value is R's NA,
 # which no other platform shares, and a subclass of factor is worse, because
 # forcats keeps the subclass while reordering and merging the levels underneath
-# it. So a categorical_encoded vector stores its own codes 0..size, exactly as
+# it. So a category_codes vector stores its own codes 0..size, exactly as
 # the engine does, and converts to and from a factor at an explicit boundary.
 # The pattern is naxp's `naxp_encoded`.
 #
@@ -26,11 +26,11 @@
 # that points to `is.na()`.
 #
 # `encode(x, domain)` DISPATCHES ON THE DOMAIN, so one verb serves a
-# `categorical` and a `naxp` alike. It takes text or a factor only. Codes go
-# through `categorical_encoded()`, mirroring `naxp::naxp_encoded()`, because a
+# `category_domain` and a `naxp` alike. It takes text or a factor only. Codes go
+# through `category_codes()`, mirroring `naxp::naxp_encoded()`, because a
 # number given to `encode()` could be a code or the text it stands for.
 
-categorical_encoded_class <- "categorical_encoded"
+category_codes_class <- "category_codes"
 
 # How code 0 is shown, the same as naxp shows it.
 invalid_marker <- "<invalid (0)>"
@@ -39,24 +39,24 @@ invalid_marker <- "<invalid (0)>"
 #'
 #' @description
 #' `encode()` turns text, or a factor, into codes in a domain: a
-#' [categorical()], giving a `categorical_encoded` vector, or a naxp from the
+#' [category_domain()], giving a `category_codes` vector, or a naxp from the
 #' naxp package, giving a `naxp_encoded` vector. `decode()` turns codes back
 #' into text.
 #'
 #' Code 0 is invalid. `encode()` gives code 0 for `NA`, `decode()` gives `NA`
-#' for code 0, and [is.na()] is `TRUE` for it. For a `categorical`, text that
+#' for code 0, and [is.na()] is `TRUE` for it. For a `category_domain`, text that
 #' names no category of the domain is an error rather than becoming invalid,
 #' so that a mistyped category cannot vanish. For a naxp, text the pattern
 #' does not accept encodes to 0, as [naxp::naxp_encode()] does.
 #'
 #' `encode()` always needs a domain. A factor never makes its own: give it one
-#' with `encode(f, categorical(labels = levels(f)))`.
+#' with `encode(f, category_domain(labels = levels(f)))`.
 #'
-#' `categorical_encoded()` makes a vector from codes that are already numbers,
+#' `category_codes()` makes a vector from codes that are already numbers,
 #' such as socio-economic types supplied as integers. `encode()` refuses
 #' numbers and points to it.
 #'
-#' A `categorical_encoded` vector prints as its labels, with code 0 shown as
+#' A `category_codes` vector prints as its labels, with code 0 shown as
 #' `<invalid (0)>`. It compares by `==` and `!=` with another in the same
 #' domain or with text. In an ordered domain `<`, `<=`, `>` and `>=` compare by
 #' the domain's order, as do [sort()] and [order()]. Code 0 compares as an
@@ -75,24 +75,24 @@ invalid_marker <- "<invalid (0)>"
 #' as a level, use `forcats::as_factor(x)`: it gives the levels in the domain's
 #' order, an ordered factor for an ordered domain, and `NA` for code 0.
 #'
-#' `domain()` returns the domain of a `categorical_encoded` or a
+#' `domain()` returns the domain of a `category_codes` or a
 #' `naxp_encoded` vector.
 #'
 #' @param x For `encode()`, text or a factor. For the others, an object.
-#' @param domain A [categorical()], or a naxp.
+#' @param domain A [category_domain()], or a naxp.
 #' @param codes Whole numbers from 0 to the domain's size.
 #' @returns
-#' `encode()` returns a `categorical_encoded` vector for a `categorical`
-#' domain, and a `naxp_encoded` vector for a naxp. `categorical_encoded()`
-#' returns a `categorical_encoded` vector.
+#' `encode()` returns a `category_codes` vector for a `category_domain`
+#' domain, and a `naxp_encoded` vector for a naxp. `category_codes()`
+#' returns a `category_codes` vector.
 #'
 #' `decode()` returns a character vector.
 #'
-#' `is_categorical_encoded()` returns a scalar `logical`.
+#' `is_category_codes()` returns a scalar `logical`.
 #'
-#' `domain()` returns a `categorical`, or a naxp.
+#' `domain()` returns a `category_domain`, or a naxp.
 #' @examples
-#' sex <- categorical(labels = c("female", "male"), name = "sex")
+#' sex <- category_domain(labels = c("female", "male"), name = "sex")
 #' x <- encode(c("male", NA, "female"), sex)
 #' x
 #' is.na(x)
@@ -101,15 +101,15 @@ invalid_marker <- "<invalid (0)>"
 #'
 #' # A factor needs a domain too.
 #' status <- factor(c("act", "def", "act"))
-#' encode(status, categorical(labels = levels(status)))
+#' encode(status, category_domain(labels = levels(status)))
 #'
 #' # Codes supplied as numbers, with 0 for none.
-#' types <- categorical(60, name = "types")
-#' categorical_encoded(c(12, 0, 60), types)
+#' types <- category_domain(60, name = "types")
+#' category_codes(c(12, 0, 60), types)
 #' @export
 encode <- function(x, domain) {
   if (missing(domain)) {
-    stop("`encode()` needs a `domain`: a `categorical` or a naxp.", call. = FALSE)
+    stop("`encode()` needs a `domain`: a `category_domain` or a naxp.", call. = FALSE)
   }
   UseMethod("encode", domain)
 }
@@ -117,20 +117,20 @@ encode <- function(x, domain) {
 #' @export
 #' @noRd
 encode.default <- function(x, domain) {
-  stop("`domain` must be a `categorical` or a naxp.", call. = FALSE)
+  stop("`domain` must be a `category_domain` or a naxp.", call. = FALSE)
 }
 
 #' @export
 #' @noRd
-encode.categorical <- function(x, domain) {
-  if (is_categorical_encoded(x)) {
+encode.category_domain <- function(x, domain) {
+  if (is_category_codes(x)) {
     if (!same_domain(domain(x), domain)) {
       stop("These codes are in a different domain.", call. = FALSE)
     }
     return(x)
   }
-  text <- encodable_text(x, "categorical_encoded()")
-  new_categorical_encoded(category_codes(domain, text), domain)
+  text <- encodable_text(x, "category_codes()")
+  new_category_codes(codes_from_text(domain, text), domain)
 }
 
 #' @export
@@ -167,12 +167,12 @@ decode <- function(x) UseMethod("decode")
 #' @export
 #' @noRd
 decode.default <- function(x) {
-  stop("Only a `categorical_encoded` or a `naxp_encoded` vector can be decoded.", call. = FALSE)
+  stop("Only a `category_codes` or a `naxp_encoded` vector can be decoded.", call. = FALSE)
 }
 
 #' @export
 #' @noRd
-decode.categorical_encoded <- function(x) category_text(domain(x), categorical_codes(x))
+decode.category_codes <- function(x) category_text(domain(x), category_domain_codes(x))
 
 #' @export
 #' @noRd
@@ -180,13 +180,13 @@ decode.naxp_encoded <- function(x) naxp_decode_codes(x)
 
 #' @rdname encode
 #' @export
-categorical_encoded <- function(codes, domain) {
-  ensure_is_categorical(domain)
-  new_categorical_encoded(checked_category_codes(codes, domain), domain)
+category_codes <- function(codes, domain) {
+  ensure_is_category_domain(domain)
+  new_category_codes(checked_codes(codes, domain), domain)
 }
 
 # Whole numbers in 0..size, with no NA: a number has no missing value to give.
-checked_category_codes <- function(codes, domain) {
+checked_codes <- function(codes, domain) {
   if (!is_pure_numeric(codes) || anyNA(codes) || any(codes != round(codes)) ||
       any(codes < 0) || any(codes > domain$size)) {
     stop("Codes must be whole numbers from 0 to ", domain$size, ", with no NA.", call. = FALSE)
@@ -196,13 +196,13 @@ checked_category_codes <- function(codes, domain) {
   codes
 }
 
-new_categorical_encoded <- function(codes, domain) {
-  structure(codes, domain = domain, class = categorical_encoded_class)
+new_category_codes <- function(codes, domain) {
+  structure(codes, domain = domain, class = category_codes_class)
 }
 
 #' @rdname encode
 #' @export
-is_categorical_encoded <- function(x) inherits(x, categorical_encoded_class)
+is_category_codes <- function(x) inherits(x, category_codes_class)
 
 #' @rdname encode
 #' @export
@@ -211,19 +211,19 @@ domain <- function(x) UseMethod("domain")
 #' @export
 #' @noRd
 domain.default <- function(x) {
-  stop("Only a `categorical_encoded` or a `naxp_encoded` vector has a domain.", call. = FALSE)
+  stop("Only a `category_codes` or a `naxp_encoded` vector has a domain.", call. = FALSE)
 }
 
 #' @export
 #' @noRd
-domain.categorical_encoded <- function(x) attr(x, "domain", exact = TRUE)
+domain.category_codes <- function(x) attr(x, "domain", exact = TRUE)
 
 #' @export
 #' @noRd
 domain.naxp_encoded <- function(x) naxp_of(x)
 
 # The codes without class, domain or names.
-categorical_codes <- function(x) {
+category_domain_codes <- function(x) {
   codes <- unclass(x)
   attributes(codes) <- NULL
   codes
@@ -232,39 +232,39 @@ categorical_codes <- function(x) {
 # Codes to compare with a vector in `domain`. NA is refused: comparisons give
 # TRUE or FALSE only, and `is.na()` is how invalid values are found.
 comparison_codes <- function(value, domain) {
-  if (is_categorical_encoded(value)) {
+  if (is_category_codes(value)) {
     if (!same_domain(domain(value), domain)) {
-      stop("These categorical_encoded vectors are in different domains.", call. = FALSE)
+      stop("These category_codes vectors are in different domains.", call. = FALSE)
     }
-    return(categorical_codes(value))
+    return(category_domain_codes(value))
   }
   if (anyNA(value)) {
     stop("Comparing with NA is not defined: an invalid value is code 0, and `is.na()` ",
          "finds it.", call. = FALSE)
   }
   if (is.character(value)) {
-    return(category_codes(domain, value))
+    return(codes_from_text(domain, value))
   }
-  stop("A categorical_encoded vector can be compared only with one in the same domain, ",
+  stop("A category_codes vector can be compared only with one in the same domain, ",
        "or with text.", call. = FALSE)
 }
 
 # Codes to assign into a vector in `domain`. NA stores code 0, as encoding NA
 # does.
 assignment_codes <- function(value, domain) {
-  if (is_categorical_encoded(value)) {
+  if (is_category_codes(value)) {
     if (!same_domain(domain(value), domain)) {
-      stop("These categorical_encoded vectors are in different domains.", call. = FALSE)
+      stop("These category_codes vectors are in different domains.", call. = FALSE)
     }
-    return(categorical_codes(value))
+    return(category_domain_codes(value))
   }
   if (is.character(value)) {
-    return(category_codes(domain, value))
+    return(codes_from_text(domain, value))
   }
   if (is.logical(value) && all(is.na(value))) {
     return(integer(length(value)))
   }
-  stop("Assign a categorical_encoded vector in the same domain, text to encode, or NA.",
+  stop("Assign a category_codes vector in the same domain, text to encode, or NA.",
        call. = FALSE)
 }
 
@@ -277,16 +277,16 @@ fill_zero <- function(codes) {
 
 #' @export
 #' @noRd
-format.categorical_encoded <- function(x, ...) {
-  text <- decode.categorical_encoded(x)
+format.category_codes <- function(x, ...) {
+  text <- decode.category_codes(x)
   text[is.na(text)] <- invalid_marker
   text
 }
 
 #' @export
 #' @noRd
-print.categorical_encoded <- function(x, ...) {
-  cat("<categorical_encoded[", length(x), "]> ", domain_label(domain(x)), "\n", sep = "")
+print.category_codes <- function(x, ...) {
+  cat("<category_codes[", length(x), "]> ", domain_label(domain(x)), "\n", sep = "")
   if (length(x) > 0L) {
     print(format(x), quote = FALSE)
   }
@@ -295,19 +295,19 @@ print.categorical_encoded <- function(x, ...) {
 
 #' @export
 #' @noRd
-as.character.categorical_encoded <- function(x, ...) decode.categorical_encoded(x)
+as.character.category_codes <- function(x, ...) decode.category_codes(x)
 
 #' @export
 #' @noRd
-is.na.categorical_encoded <- function(x) categorical_codes(x) == 0L
+is.na.category_codes <- function(x) category_domain_codes(x) == 0L
 
 #' @export
 #' @noRd
-anyNA.categorical_encoded <- function(x, recursive = FALSE) any(categorical_codes(x) == 0L)
+anyNA.category_codes <- function(x, recursive = FALSE) any(category_domain_codes(x) == 0L)
 
 #' @export
 #' @noRd
-as.data.frame.categorical_encoded <- function(
+as.data.frame.category_codes <- function(
   x,
   row.names = NULL,
   optional = FALSE,
@@ -318,67 +318,67 @@ as.data.frame.categorical_encoded <- function(
 
 #' @export
 #' @noRd
-`[.categorical_encoded` <- function(x, ...) {
-  new_categorical_encoded(fill_zero(categorical_codes(NextMethod())), domain(x))
+`[.category_codes` <- function(x, ...) {
+  new_category_codes(fill_zero(category_domain_codes(NextMethod())), domain(x))
 }
 
 #' @export
 #' @noRd
-`[[.categorical_encoded` <- function(x, ...) {
-  new_categorical_encoded(categorical_codes(NextMethod()), domain(x))
+`[[.category_codes` <- function(x, ...) {
+  new_category_codes(category_domain_codes(NextMethod()), domain(x))
 }
 
 #' @export
 #' @noRd
-`[<-.categorical_encoded` <- function(x, ..., value) {
+`[<-.category_codes` <- function(x, ..., value) {
   domain <- domain(x)
   value <- assignment_codes(value, domain)
-  codes <- categorical_codes(x)
+  codes <- category_domain_codes(x)
   codes[...] <- value
-  new_categorical_encoded(fill_zero(codes), domain)
+  new_category_codes(fill_zero(codes), domain)
 }
 
 #' @export
 #' @noRd
-`[[<-.categorical_encoded` <- function(x, ..., value) {
+`[[<-.category_codes` <- function(x, ..., value) {
   domain <- domain(x)
   value <- assignment_codes(value, domain)
-  codes <- categorical_codes(x)
+  codes <- category_domain_codes(x)
   codes[[...]] <- value
-  new_categorical_encoded(fill_zero(codes), domain)
+  new_category_codes(fill_zero(codes), domain)
 }
 
 #' @export
 #' @noRd
-`length<-.categorical_encoded` <- function(x, value) {
-  codes <- categorical_codes(x)
+`length<-.category_codes` <- function(x, value) {
+  codes <- category_domain_codes(x)
   length(codes) <- value
-  new_categorical_encoded(fill_zero(codes), domain(x))
+  new_category_codes(fill_zero(codes), domain(x))
 }
 
 #' @export
 #' @noRd
-c.categorical_encoded <- function(...) {
+c.category_codes <- function(...) {
   parts <- Filter(Negate(is.null), list(...))
   domain <- domain(parts[[1L]])
   for (part in parts) {
-    if (!is_categorical_encoded(part) || !same_domain(domain(part), domain)) {
-      stop("Only categorical_encoded vectors in the same domain can be combined.", call. = FALSE)
+    if (!is_category_codes(part) || !same_domain(domain(part), domain)) {
+      stop("Only category_codes vectors in the same domain can be combined.", call. = FALSE)
     }
   }
-  new_categorical_encoded(unlist(lapply(parts, categorical_codes)), domain)
+  new_category_codes(unlist(lapply(parts, category_domain_codes)), domain)
 }
 
 #' @export
 #' @noRd
-rep.categorical_encoded <- function(x, ...) {
-  new_categorical_encoded(categorical_codes(NextMethod()), domain(x))
+rep.category_codes <- function(x, ...) {
+  new_category_codes(category_domain_codes(NextMethod()), domain(x))
 }
 
 #' @export
 #' @noRd
-unique.categorical_encoded <- function(x, incomparables = FALSE, ...) {
-  new_categorical_encoded(unique(categorical_codes(x), incomparables = incomparables, ...), domain(x))
+unique.category_codes <- function(x, incomparables = FALSE, ...) {
+  new_category_codes(unique(category_domain_codes(x), incomparables = incomparables, ...), domain(x))
 }
 
 # NO `mtfrm()` METHOD, unlike `naxp_encoded`. Without one, match() and %in%
@@ -389,22 +389,22 @@ unique.categorical_encoded <- function(x, incomparables = FALSE, ...) {
 # Either way code 0 sorts first.
 #' @export
 #' @noRd
-xtfrm.categorical_encoded <- function(x) {
+xtfrm.category_codes <- function(x) {
   domain <- domain(x)
-  codes <- categorical_codes(x)
+  codes <- category_domain_codes(x)
   if (is_ordered_domain(domain)) category_ranks(domain)[codes + 1L] else codes
 }
 
 #' @export
 #' @noRd
-Ops.categorical_encoded <- function(e1, e2) {
+Ops.category_codes <- function(e1, e2) {
   equality <- .Generic %in% c("==", "!=")
   ordering <- .Generic %in% c("<", "<=", ">", ">=")
   if (!equality && !ordering) {
-    stop("`", .Generic, "` is not defined for categorical_encoded vectors, which support ",
+    stop("`", .Generic, "` is not defined for category_codes vectors, which support ",
          "only comparison.", call. = FALSE)
   }
-  domain <- if (is_categorical_encoded(e1)) domain(e1) else domain(e2)
+  domain <- if (is_category_codes(e1)) domain(e1) else domain(e2)
   if (ordering && !is_ordered_domain(domain)) {
     stop("`", .Generic, "` needs an ordered domain; this one is unordered.", call. = FALSE)
   }
@@ -421,27 +421,27 @@ Ops.categorical_encoded <- function(e1, e2) {
 
 #' @export
 #' @noRd
-Math.categorical_encoded <- function(x, ...) {
-  stop("`", .Generic, "()` is not defined for categorical_encoded vectors. Use as.integer() ",
+Math.category_codes <- function(x, ...) {
+  stop("`", .Generic, "()` is not defined for category_codes vectors. Use as.integer() ",
        "for the codes.", call. = FALSE)
 }
 
 #' @export
 #' @noRd
-Summary.categorical_encoded <- function(..., na.rm = FALSE) {
-  stop("`", .Generic, "()` is not defined for categorical_encoded vectors. Use as.integer() ",
+Summary.category_codes <- function(..., na.rm = FALSE) {
+  stop("`", .Generic, "()` is not defined for category_codes vectors. Use as.integer() ",
        "for the codes.", call. = FALSE)
 }
 
 # Every category of the domain as a level, in the domain's order where it has
 # one and in code order otherwise. Code 0 is not a category, so it becomes NA.
 #' @exportS3Method forcats::as_factor
-as_factor.categorical_encoded <- function(x, ...) {
+as_factor.category_codes <- function(x, ...) {
   domain <- domain(x)
   ordered <- is_ordered_domain(domain)
   all_codes <- if (ordered) domain$sorted_codes else seq_len(domain$size)
   factor(
-    decode.categorical_encoded(x),
+    decode.category_codes(x),
     levels = category_text(domain, all_codes),
     ordered = ordered
   )

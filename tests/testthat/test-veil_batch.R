@@ -68,7 +68,7 @@ specs <- list(
   list(
     mortality      = it_obj(mortality_const(log_mu = -3.2)),
     weight         = it_ast(~ .i$amount),
-    include        = age(30, 60),
+    include        = include_age(30, 60),
     overdispersion = no_overdispersion
   )
 )

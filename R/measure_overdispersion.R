@@ -62,10 +62,10 @@ overdispersion_minimum_deaths <- 5
 #'   separate. Age cells cannot see a bad year, and calendar-year cells cannot
 #'   see a poorly shaped age curve. Two breakdowns of the same data will give
 #'   different measures.
-#' * Cells that match a fitted model's own covariates carry no information. A
+#' * Cells that match a fitted model's own variables carry no information. A
 #'   model with a level for each sex makes A equal E in each sex, so cells by
 #'   sex alone would have residuals of exactly zero. Useful cells cut across
-#'   the covariates or are finer than them.
+#'   the variables or are finer than them.
 #' * The cells should not overlap. This is not checked.
 #' * Each cell needs enough deaths. A cell with fewer than five *effective
 #'   expected deaths*, \eqn{E_c^2 / V_c}, draws a warning. For lives this is
@@ -83,7 +83,7 @@ overdispersion_minimum_deaths <- 5
 #' the number of parameters fitted *to this data* to produce `mortality`:
 #'
 #' * 0 for a standard table or any other mortality with nothing fitted;
-#' * `length(coef(f))` for `f$mortality` from [fit()];
+#' * `length(coef(f))` for `f$mortality` from [fit_model()];
 #' * in a layered fit, the parameters of the reference mortality as well, where
 #'   it too was fitted to this data.
 #'
@@ -110,10 +110,10 @@ overdispersion_minimum_deaths <- 5
 #' @param mortality A pronoun expression for \eqn{\log\mu}, or a `mortality`,
 #'   as in [aev()]. Ordinarily the fitted mortality of the model you are
 #'   checking.
-#' @param include An `include` naming the population. `NULL` means everybody.
 #' @param weight A pronoun expression for the weight \eqn{w}, or a `variable`.
-#'   `NULL` means a weight of 1, i.e. a count of lives. The measure is the
+#'   Required. Give `weight = 1` for a count of lives. The measure is the
 #'   overdispersion for this weight.
+#' @param include An `include` naming the population. `NULL` means everybody.
 #' @param val_relevance,val_distance Two spellings of the relevance \eqn{r},
 #'   as in [aev()]. See *Relevance*.
 #' @param breakdown An `include` or [includes()] dividing the population into
@@ -121,7 +121,7 @@ overdispersion_minimum_deaths <- 5
 #' @param parameter_count The number of parameters fitted to this data to
 #'   produce `mortality`. Required. See *The parameter count*.
 #' @param settings A [settings()] object supplying `time_scale` or
-#'   `time_scale_override`. Any `overdispersion` it carries is not used.
+#'   `time_scale_override`.
 #' @param time_scale,time_scale_override The integration interval, as in
 #'   [aev()]. Give one or the other. Given directly, either replaces whichever
 #'   `settings` holds.
@@ -143,9 +143,9 @@ overdispersion_minimum_deaths <- 5
 #' lives <- data.frame(
 #'   birth = datey::datey(2015 - sample(60:85, 10000, replace = TRUE))
 #' )
-#' truth <- gompertz_mortality(log_mu_0 = -3.6, slope_t = 0)
+#' truth <- mortality_gompertz(log_mu_0 = -3.6, slope_t = 0)
 #'
-#' data <- simulate(
+#' data <- simulate_exp_data(
 #'   truth,
 #'   lives = lives,
 #'   exp_start = datey::datey(2015),
@@ -156,14 +156,15 @@ overdispersion_minimum_deaths <- 5
 #' measure_overdispersion(
 #'   data,
 #'   truth,
-#'   breakdown = ages(60, 90, by = 2),
+#'   weight = 1,
+#'   breakdown = by_age(60, 90, width = 2),
 #'   parameter_count = 0)
 #' @export
 measure_overdispersion <- function(
     exp_data,
     mortality,
+    weight,
     include = NULL,
-    weight = NULL,
     val_relevance = NULL,
     val_distance = NULL,
     breakdown = NULL,
@@ -183,9 +184,9 @@ measure_overdispersion <- function(
          "to produce `mortality`, or 0 if none were.", call. = FALSE)
   }
   parameter_count <- check_parameter_count(parameter_count)
+  if (missing(weight)) stop(weight_required_message(), call. = FALSE)
 
-  # AT AN OVERDISPERSION OF ONE, given in the call so that it wins over any a
-  # `settings` carries. V is then E w^2 itself, and the Pearson sum over the
+  # AT AN OVERDISPERSION OF ONE. V is then E w^2 itself, and the Pearson sum over the
   # degrees of freedom is the measure, with no assumed value to divide out.
   resolved <- resolve_settings(settings, 1, time_scale, time_scale_override)
 
@@ -193,7 +194,7 @@ measure_overdispersion <- function(
   # drift from the A/E a user would compute for themselves.
   caller <- parent.frame()
   mortality_ast <- it_capture(substitute(mortality), caller)
-  weight_ast <- aev_optional_ast(substitute(weight), missing(weight), caller)
+  weight_ast <- required_weight_ast(substitute(weight), caller)
   relevance_ast <- aev_optional_ast(substitute(val_relevance), missing(val_relevance), caller)
   distance_ast <- aev_optional_ast(substitute(val_distance), missing(val_distance), caller)
 

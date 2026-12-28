@@ -165,7 +165,7 @@ test_that("a variation on top of a mortality reaches the A/E as a sum in log mu"
   # E is the integral of mu, so of exp(log mu + variation).
   base <- mortality_const(log_mu = -4)
   data <- exp_data(cols, exp_start = datey::datey(2015), exp_end = datey::datey(2020))
-  result <- aev(data, mortality = base + winter, overdispersion = 1,
+  result <- aev(data, mortality = base + winter, weight = 1, overdispersion = 1,
                 time_scale_override = 1 / 12)
 
   expected <- sum(expected_integrals(winter, month_scale, function(v) exp(-4 + v)))
@@ -173,7 +173,7 @@ test_that("a variation on top of a mortality reaches the A/E as a sum in log mu"
 
   # The same through an object made beforehand.
   combined <- mortality(base + winter)
-  spelled <- aev(data, mortality = combined, overdispersion = 1, time_scale_override = 1 / 12)
+  spelled <- aev(data, mortality = combined, weight = 1, overdispersion = 1, time_scale_override = 1 / 12)
   expect_identical(spelled$E, result$E)
 })
 

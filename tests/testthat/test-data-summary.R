@@ -40,7 +40,7 @@ test_that("a date and a duration have the same labels as a number, in their own 
 })
 
 test_that("an encoded category counts valid, invalid, distinct and commonest", {
-  sex <- encode(c("M", "F", NA, "M"), categorical(labels = c("F", "M", "X")))
+  sex <- encode(c("M", "F", NA, "M"), category_domain(labels = c("F", "M", "X")))
   expect_identical(
     summarised(sex = sex)$sex[1:4],
     list(Valid = 3L, Invalid = 1L, Distinct = 2L, Commonest = c(M = 2L))

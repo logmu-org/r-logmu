@@ -91,13 +91,13 @@ would be recorded as dying at the very end of the period.
 ## Create the experience data
 
 A column that puts people into groups, such as `sex` here, has to be encoded
-before you can analyse by it. List the values it may take with `categorical()`
+before you can analyse by it. List the values it may take with `category_domain()`
 and pass that to `encode()`, which stops if it meets a value you have not
 listed. Any other text, such as a name or a reference, can
 stay as it is.
 
 ```{r build}
-sexes <- categorical(labels = c("F", "M"))
+sexes <- category_domain(labels = c("F", "M"))
 
 experience <- exp_data(
   data.frame(

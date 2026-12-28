@@ -150,7 +150,7 @@ veil::ColumnId resolveColumn(const cpp11::strings& columnNames, const std::strin
 
 // ---- category domains ----------------------------------------------------------
 //
-// A CATEGORY CROSSES AS CODES PLUS ITS DOMAIN. A `categorical_encoded` vector carries a `categorical`
+// A CATEGORY CROSSES AS CODES PLUS ITS DOMAIN. A `category_codes` vector carries a `category_domain`
 // in attribute "domain"; a `naxp_encoded` vector carries its naxp in attribute "naxp". Each domain is
 // read into the crossing's DomainTable, which merges domains equal in content, and the codes cross
 // untouched -- they are already the domain's own.
@@ -189,12 +189,12 @@ veil::CategoryDomain naxpDomain(SEXP naxp)
     return domain;
 }
 
-// A `categorical` domain: list(size, labels, sorted_codes), built and checked by R's `categorical()`.
+// A `category_domain`: list(size, labels, sorted_codes), built and checked by R's `category_domain()`.
 veil::CategoryDomain categoricalDomain(SEXP categorical)
 {
-    if (!Rf_inherits(categorical, "categorical"))
+    if (!Rf_inherits(categorical, "category_domain"))
     {
-        cpp11::stop("A categorical_encoded vector must carry its `categorical` domain.");
+        cpp11::stop("A category_codes vector must carry its `category_domain`.");
     }
     const cpp11::list fields = cpp11::as_cpp<cpp11::list>(categorical);
     veil::CategoryDomain domain;
@@ -217,7 +217,7 @@ veil::CategoryDomain categoricalDomain(SEXP categorical)
     return domain;
 }
 
-// The domain of a domain object -- a `categorical` or a naxp -- added to the table.
+// The domain of a domain object -- a `category_domain` or a naxp -- added to the table.
 int addDomain(veil::DomainTable& domains, SEXP domain)
 {
     if (Rf_inherits(domain, "naxp")) { return domains.add(naxpDomain(domain)); }
@@ -226,7 +226,7 @@ int addDomain(veil::DomainTable& domains, SEXP domain)
 
 bool isEncodedCategory(SEXP value)
 {
-    return Rf_inherits(value, "categorical_encoded") || Rf_inherits(value, "naxp_encoded");
+    return Rf_inherits(value, "category_codes") || Rf_inherits(value, "naxp_encoded");
 }
 
 // The domain of an encoded vector, added to the table.
@@ -519,7 +519,7 @@ veil::ObjId readMap(veil::ObjStore& objs, veil::DomainTable& domains, SEXP map)
     {
         if (valueType == "double") { return veil::TypeFull::createDouble(); }
         if (valueType == "logical") { return veil::TypeFull::createBool(); }
-        if (valueType == "categorical" || valueType == "naxp")
+        if (valueType == "category" || valueType == "naxp")
         {
             return categoryTypeOf(domains, addDomainOf(domains, values));
         }
@@ -2342,7 +2342,7 @@ FitBuild buildFit(
                     count, disjointCovariates};
 }
 
-// Compiles the pre-flight walk that verifies a `disjoint()` assertion, and runs it. Returns the
+// Compiles the pre-flight walk that verifies a `.disjoint = TRUE` assertion, and runs it. Returns the
 // index of the first pair that overlaps, or `pairs.size()` when the assertion holds.
 //
 // A SEPARATE BLOCK AND A SEPARATE CROSSING, and that is not an oversight. Omitting an integral is a

@@ -88,8 +88,8 @@ test_that("a mortality_table's log_mu keeps its orientation", {
   expect_equal(obj$log_mu[[1 + 1 * obj$age_count + 1]], log_mu[2, 2])
 })
 
-test_that("age() lowers to a single offset term on birth", {
-  res <- cpp_veil_ingest_ast(it_obj(age(65, 95)), cols)
+test_that("include_age() lowers to a single offset term on birth", {
+  res <- cpp_veil_ingest_ast(it_obj(include_age(65, 95)), cols)
 
   expect_length(res$objs, 1)
   inc <- res$objs[[1]]
@@ -100,15 +100,15 @@ test_that("age() lowers to a single offset term on birth", {
   expect_equal(term$kind, "offset")
   expect_lt(term$from_clicks, term$to_clicks)
 
-  # The offset is a node in the same tree, not a column index. `age()` is `.t - .i$birth`, so the
+  # The offset is a node in the same tree, not a column index. `include_age()` is `.t - .i$birth`, so the
   # node it points at is a field -- and it is the only field the tree has, which is what stops this
   # passing for whatever node happened to land at that id.
   expect_equal(res$kinds[[term$offset + 1L]], "field")
   expect_equal(sum(res$kinds == "field"), 1L)
 })
 
-test_that("period() lowers to a single absolute term", {
-  res <- cpp_veil_ingest_ast(it_obj(period(2010, 2020)), cols)
+test_that("include_period() lowers to a single absolute term", {
+  res <- cpp_veil_ingest_ast(it_obj(include_period(2010, 2020)), cols)
 
   inc <- res$objs[[1]]
   expect_length(inc$terms, 1)
@@ -118,7 +118,7 @@ test_that("period() lowers to a single absolute term", {
 
 test_that("an intersected include carries both a gate and its bounds", {
   male <- indicator(.i$sex == "male")
-  res <- cpp_veil_ingest_ast(it_obj(male & age(65, 95)), cols)
+  res <- cpp_veil_ingest_ast(it_obj(male & include_age(65, 95)), cols)
 
   inc <- res$objs[[1]]
   kinds <- vapply(inc$terms, function(t) t$kind, character(1))

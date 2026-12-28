@@ -1,6 +1,6 @@
 ---
 title: "Fit a model"
-description: "Fit a proportional hazards mortality model in R with logmu: covariates on a reference mortality, maximum likelihood fitting and weighting by amounts."
+description: "Fit a proportional hazards mortality model in R with logmu: variables on a reference mortality, maximum likelihood fitting and weighting by amounts."
 output:
   rmarkdown::html_vignette:
     mathjax: default
@@ -28,8 +28,8 @@ adjustment on top:
 
 $$\log\mu = \log\mu^\text{ref} + \sum_j \beta_j X_j$$
 
-where the $X_j$ are covariates you write as functions of the individual and of
-time, and the $\beta_j$ are what `fit()` estimates, by maximum weighted
+where the $X_j$ are variables you write as functions of the individual and of
+time, and the $\beta_j$ are what `fit_model()` estimates, by maximum weighted
 log-likelihood. The reasoning is in
 [Proportional hazards](B040-proportional-hazards.html); this article is about
 running it.
@@ -38,7 +38,7 @@ running it.
 
 The trouble with real data is that you never learn whether the fit was right.
 So this walkthrough uses data drawn from a mortality that is written down first,
-by `simulate()`, and every result below can be checked against it.
+by `simulate_exp_data()`, and every result below can be checked against it.
 
 The population is a data frame with a `birth` column and whatever else the
 model will read. Here that is sex and a pension, plus a start date for those
@@ -51,7 +51,7 @@ lives <- 4000
 population <- data.frame(
   birth     = datey::datey(2015 - sample(55:89, lives, replace = TRUE)),
   sex       = encode(sample(c("male", "female"), lives, replace = TRUE, prob = c(0.6, 0.4)),
-                     categorical(labels = c("female", "male"))),
+                     category_domain(labels = c("female", "male"))),
   pension   = round(exp(rnorm(lives, log(12000), 0.7))),
   E2R_start = datey::datey(2015 + ifelse(runif(lives) < 0.25, runif(lives, 0, 3), 0))
 )
@@ -63,13 +63,13 @@ The truth is a Gompertz curve, steeper in age than the standard one, with men
 ```{r truth}
 truth <- mortality(
   if (.i$sex == "male") {
-    gompertz_mortality(log_mu_0 = -3.4, slope_x = 0.12, slope_t = 0)
+    mortality_gompertz(log_mu_0 = -3.4, slope_x = 0.12, slope_t = 0)
   } else {
-    gompertz_mortality(log_mu_0 = -3.8, slope_x = 0.12, slope_t = 0)
+    mortality_gompertz(log_mu_0 = -3.8, slope_x = 0.12, slope_t = 0)
   }
 )
 
-portfolio <- simulate(truth, lives = population,
+portfolio <- simulate_exp_data(truth, lives = population,
                       exp_start = datey::datey(2015), exp_end = datey::datey(2020))
 portfolio
 ```
@@ -80,15 +80,15 @@ exactly like data you would load yourself.
 
 ## The model
 
-A `model` is a reference mortality and a set of covariates, and nothing else.
+A `model` is a reference mortality and a set of variables, and nothing else.
 The reference here is the standard Gompertz curve with its time trend switched
 off, which is deliberately not the truth: the level, the sex difference and the
 age slope are all left for the fit to find.
 
 ```{r model}
-reference <- gompertz_mortality(slope_t = 0)
+reference <- mortality_gompertz(slope_t = 0)
 
-sex_age <- model(reference, covariates(
+sex_age <- model(reference, variables(
   male   = .i$sex == "male",
   female = .i$sex == "female",
   age    = .x - 75
@@ -100,25 +100,25 @@ Each covariate is a pronoun expression: `.i$sex` reads a column, `.x` is age,
 and `female` are two levels rather than one level plus a difference, and `age`
 is centred so that its coefficient is a slope and the levels are read at 75.
 
-Writing the two sex indicators as `disjoint()` instead of `covariates()` tells
+Writing the two sex indicators as `variables(.disjoint = TRUE)` instead of `variables()` tells
 the engine that no individual can be in both, which lets it leave their
 cross-terms out of the information matrix. It makes no difference to the answer
 and a large difference to the cost once there are many groups.
 
 ## Fitting it
 
-`overdispersion` has no default, because mortality data is always overdispersed
-and by an amount the analyst has to own. Simulated data is the one case where 1
-is the truth.
+Neither `weight` nor `overdispersion` has a default. `weight = 1` fits by lives.
+Mortality data is always overdispersed, by an amount the analyst has to own, and
+simulated data is the one case where 1 is the truth.
 
 ```{r fit}
-f <- fit(portfolio, sex_age, overdispersion = 1)
+f <- fit_model(portfolio, sex_age, weight = 1, overdispersion = 1)
 f
 ```
 
 Reading downwards: the header says what the fit was run over and what it saw --
 deaths, exposure, and the crude A/E on `test_mortality`, which is the yardstick
-the $Z$ scale is measured on. With no weight, $w^2 = w$ and $Z$ is exactly 1.
+the $Z$ scale is measured on. With a weight of 1, $w^2 = w$ and $Z$ is exactly 1.
 
 The coefficient table gives each estimate with two widths, and both are named:
 `std_error` is one standard deviation, and `conf_95pc` is the 95% half-width
@@ -134,7 +134,7 @@ the data cannot quite separate them. It is why the coefficients should be read
 together and not one at a time.
 
 The last line is the log-likelihood $L$, the penalty $p$ and the penalised
-log-likelihood $L_\text{P} = L - p$ that models are compared on. With no weight
+log-likelihood $L_\text{P} = L - p$ that models are compared on. By lives
 $p$ is exactly the number of terms, `k`. The reasoning for that is in
 [Suddenly AIC](B050-suddenly-aic.html), and the comparison itself is the
 [next article](A030-test-multiple-models.html).
@@ -156,8 +156,8 @@ So the starting point tends not to matter, and `compare_models()` has no
 argument for it at all. When it does matter -- a reference so far from the data
 that the first steps are wasted, or a model on the edge of what the data
 supports -- the right move is not to hunt for a better $\beta$ but to move the
-reference: translate $\log\mu^\text{ref}$ by a weighted sum of the covariates so
-that $\beta = 0$ is where the data already is. `fit()` keeps a `start` argument
+reference: translate $\log\mu^\text{ref}$ by a weighted sum of the variables so
+that $\beta = 0$ is where the data already is. `fit_model()` keeps a `start` argument
 as an escape hatch for the rare case where that is not enough.
 
 ## The fitted model is a mortality
@@ -174,8 +174,8 @@ weight and overdispersion, and crossing the data once for all of them:
 
 ```{r diagnose}
 d <- diagnose(portfolio, f,
-              breakdown = list(age = ages(55, 95, by = 10),
-                               pension = bands(.i$pension, thresholds = c(8000, 16000))))
+              breakdown = list(age = by_age(55, 95, width = 10),
+                               pension = by_value(.i$pension, -Inf, Inf, thresholds = c(8000, 16000))))
 d
 ```
 
@@ -194,12 +194,12 @@ liabilities.
 Weight the log-likelihood by pension and the fit follows the money:
 
 ```{r weighted}
-fit(portfolio, sex_age, weight = .i$pension, overdispersion = 1)
+fit_model(portfolio, sex_age, weight = .i$pension, overdispersion = 1)
 ```
 
 Two things change. The header now measures $Z = \mathrm{E}w^2/\mathrm{E}w$ on
 `test_mortality`, because it is no longer 1, and the penalty is no longer a
-count. The estimates are close to the unweighted ones here because the truth
+count. The estimates are close to those by lives here because the truth
 has no pension effect; on a real portfolio where mortality varies with amount,
 the two fits would differ, and the weighted one is the one the liabilities
 care about.

@@ -121,23 +121,23 @@ reference:
   - base_table
   - projection_table
   - scaled
-  - gompertz_mortality
-  - default_mortality
+  - mortality_gompertz
+  - mortality_default
 - title: Pronouns `.i` and `.t`
   contents:
-  - pronoun_expressions
+  - parse_expression
   - variable
   - indicator
-  - categorical_variable
+  - category
   - is_logmu_function
 - title: Choosing which records to count
   contents:
   - include
   - includes
-  - category
+  - include_category
 - title: Categories and maps
   contents:
-  - categorical
+  - category_domain
   - encode
   - category_map
 - title: Naming objects
@@ -160,12 +160,16 @@ reference:
 - title: Fitting and comparing models
   contents:
   - model
-  - covariates
-  - fit
+  - variables
+  - fit_model
   - compare_models
   - diagnose
   - measure_overdispersion
-  - simulate
+  - simulate_exp_data
+- title: Clustering categories
+  contents:
+  - cluster_categories
+  - add_penalty
 - title: Running several analyses at once
   contents:
   - batch

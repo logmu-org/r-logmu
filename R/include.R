@@ -18,19 +18,19 @@ include_class <- c("include", "logmu_function")
 #'
 #' The whole family is one construct with three shorthands:
 #'
-#' * [band()] and [bands()] band any permitted variable.
-#' * [age()] and [ages()] are shorthand for banding `.x`, i.e. `.t - .b`.
-#' * [duration()] and [durations()] are shorthand for banding `.t` minus an
-#'   origin, e.g. `.t - .i$entry`. [age()] is the special case whose origin is
+#' * [include_band()] and [by_value()] band any permitted variable.
+#' * [include_age()] and [by_age()] are shorthand for banding `.x`, i.e. `.t - .b`.
+#' * [include_duration()] and [by_duration()] are shorthand for banding `.t` minus an
+#'   origin, e.g. `.t - .i$entry`. [include_age()] is the special case whose origin is
 #'   birth.
-#' * [period()] and [periods()] are shorthand for banding `.t`.
+#' * [include_period()] and [by_period()] are shorthand for banding `.t`.
 #'
 #' Every singular constructor returns one `include`; every plural constructor
 #' returns an [includes()], even when it holds a single band. So no
 #' constructor's return type depends on which arguments were supplied.
 #'
 #' Banding cuts a variable at edges, so it suits a continuous one. A discrete
-#' field is divided by [category()] and [categories()] instead, which follow
+#' field is divided by [include_category()] and [by_category()] instead, which follow
 #' the same singular and plural rule.
 #'
 #' @section What may be banded:
@@ -49,14 +49,34 @@ include_class <- c("include", "logmu_function")
 #' instant.
 #'
 #' @section Band edges:
-#' The edges are `c(from, thresholds, to)`, and a `NULL` bound means
-#' unbounded. `by` generates the interior thresholds from `from` and `to`, and
-#' must divide `to - from` exactly. `by` and `thresholds` cannot both be given.
+#' The edges are `c(from, thresholds, to)`. `from` and `to` must always be
+#' given: `from = -Inf` means no lower limit and `to = Inf` no upper limit.
+#' `NULL` and `NaN` are errors. `width` generates the interior thresholds from
+#' `from` and `to`, which must then both be finite, and must divide `to - from`
+#' exactly. `width` and `thresholds` cannot both be given.
 #'
-#' So `ages(65, 95, by = 5)` gives six bands and excludes the outside, because
-#' both bounds were supplied, while
-#' `bands(.i$pension, thresholds = c(5000, 10000, 20000))` gives four bands
-#' open at both ends, because neither was.
+#' Dates run from year `r datey::valid_years_start` to
+#' `r datey::valid_years_end`, so for a band of `.t` an infinite edge is that
+#' limit, and for a band of `.t` minus an origin it is the widest duration
+#' between two dates. An edge given as one of those limits is treated as
+#' infinite, so `include_period(1000, 2027)` and `include_period(-Inf, 2027)`
+#' are the same band. A finite edge beyond the limits is an error. For a band
+#' of any other variable an infinite edge is no limit at all.
+#'
+#' At least one edge of a band must be finite: a band that excludes nothing is
+#' refused.
+#'
+#' So `by_age(65, 95, width = 5)` gives six bands and excludes the outside,
+#' while `by_value(.i$pension, -Inf, Inf, thresholds = c(5000, 10000, 20000))`
+#' gives four bands open at both ends. `include_age(75, Inf)` is everyone aged
+#' 75 and over.
+#'
+#' @section Band names:
+#' A band with no lower limit is named after its upper edge, e.g. `< 70`, and
+#' one with no upper limit after its lower edge with a greater-than-or-equal
+#' sign. Any other band is named after both edges, e.g. `70-80`. A band of `.t`
+#' is named after its years when both edges are starts of years, e.g.
+#' `2010-2015`, and after its dates otherwise, e.g. `2010-07-02 to 2015-01-01`.
 #'
 #' @section Missing values:
 #' A `NaN` banded variable compares `FALSE` against every threshold, following
@@ -77,41 +97,43 @@ include_class <- c("include", "logmu_function")
 #' @param variable A pronoun expression to band. See *What may be banded*.
 #' @param since The origin a duration is measured from: a time-invariant
 #'   `datey` expression, e.g. `.i$entry` or `min(.i$entry, .i$retirement)`.
-#' @param from,to Outer band edges, or `NULL` for unbounded. Dates (`datey` or
-#'   year numbers) when banding `.t`; durations (`durationy` or year counts)
-#'   when banding `.t` minus an origin; ordinary numbers otherwise.
-#' @param by The width of each band. Requires both `from` and `to`, and must
+#' @param from,to Outer band edges, or `-Inf` and `Inf` for no limit. Both
+#'   must be given. Dates (`datey`, or numbers converted by [datey::datey()])
+#'   when banding `.t`; durations (`durationy`, or numbers converted by
+#'   [datey::durationy()]) when banding `.t` minus an origin; ordinary numbers
+#'   otherwise.
+#' @param width The width of each band. Requires a finite `from` and `to`, and must
 #'   divide `to - from` exactly.
-#' @param thresholds Interior band edges, given explicitly instead of `by`.
+#' @param thresholds Interior band edges, given explicitly instead of `width`.
 #' @param expr A time-invariant pronoun expression.
 #' @param x An `include`.
 #' @param .i A named list of scalar facts.
 #' @returns
-#' `band()`, `age()`, `duration()` and `period()` return an `include`;
+#' `include_band()`, `include_age()`, `include_duration()` and `include_period()` return an `include`;
 #' `include()` returns an `indicator`, which is also an `include`.
 #'
-#' `bands()`, `ages()`, `durations()` and `periods()` return an `includes`.
+#' `by_value()`, `by_age()`, `by_duration()` and `by_period()` return an `includes`.
 #'
 #' `is_include()` returns a scalar `logical`.
 #'
 #' `period_included()` returns a `datey_interval`.
 #' @examples
-#' period_included(period(2010, 2020), .i = list())
-#' period_included(age(65, 95), .i = list(birth = datey::datey(1950)))
-#' period_included(age(65, 95) & period(2010, 2040),
+#' period_included(include_period(2010, 2020), .i = list())
+#' period_included(include_age(65, 95), .i = list(birth = datey::datey(1950)))
+#' period_included(include_age(65, 95) & include_period(2010, 2040),
 #'                 .i = list(birth = datey::datey(1950)))
 #'
 #' # Six age bands, outside excluded.
-#' ages(65, 95, by = 5)
+#' by_age(65, 95, width = 5)
 #'
 #' # Four amount bands, open at both ends.
-#' bands(.i$pension, thresholds = c(5000, 10000, 20000))
+#' by_value(.i$pension, -Inf, Inf, thresholds = c(5000, 10000, 20000))
 #'
 #' # Duration since an origin other than birth.
-#' durations(.i$retirement, 0, 10, by = 5)
+#' by_duration(.i$retirement, 0, 10, width = 5)
 #'
 #' # The origin may be computed, not only a bare field.
-#' band(.t - min(.i$entry, .i$retirement), 0, 5)
+#' include_band(.t - min(.i$entry, .i$retirement), 0, 5)
 #' @name include
 NULL
 
@@ -130,8 +152,8 @@ NULL
 # is collected into an `includes`. Both are NULL for a hand-built include.
 #
 # BOTH LEVELS ARE ATTRIBUTES, set through the `name<-` and `group_name<-`
-# setters so that every label -- the user's and the ones `bands()` and
-# `categories()` generate -- is checked by the one rule in `is_valid_name()`.
+# setters so that every label -- the user's and the ones `by_value()` and
+# `by_category()` generate -- is checked by the one rule in `is_valid_name()`.
 new_include <- function(terms, group_name = NULL, name = NULL) {
   x <- structure(list(terms = terms), class = include_class)
   group_name(x) <- group_name
@@ -145,7 +167,7 @@ gate_term      <- function(ast)              list(kind = "gate", ast = ast)
 
 # ---- what may be banded ----------------------------------------------------
 
-# The AST for `.x`, which is what `age()` and `ages()` band. `it_build_ast`
+# The AST for `.x`, which is what `include_age()` and `by_age()` band. `it_build_ast`
 # desugars a written `.x` to exactly this, so the two routes agree by
 # construction rather than by coincidence.
 band_age_ast <- function() it_call("-", list(it_time(), it_field("birth")))
@@ -183,78 +205,115 @@ band_variable <- function(ast) {
 # Band edges are computed in numeric years and converted back to the term's own
 # type as each term is built. `as.numeric()` on a datey gives the year and on a
 # durationy the count of years, so a user may supply either form.
-band_bound_years <- function(x, what) {
-  if (is.null(x)) return(NULL)
+band_bound_years <- function(x, what, may_be = NULL) {
+  if (is.null(x)) {
+    stop("`", what, "` must not be `NULL`. Use `-Inf` or `Inf` for no limit.", call. = FALSE)
+  }
   if (datey::is_datey(x) || datey::is_durationy(x)) x <- as.numeric(x)
+  if (!is.null(may_be) && is_pure_numeric(x) && identical(as.numeric(x), may_be)) return(may_be)
   if (!is_single_pure_finite_numeric(x)) {
-    stop("`", what, "` must be a single finite number, `datey` or `durationy`.",
+    stop("`", what, "` must be a single finite number, `datey` or `durationy`",
+         if (is.null(may_be)) "." else paste0(", or `", may_be, "` for no limit."),
          call. = FALSE)
   }
   as.numeric(x)
 }
 
-# The full edge list, NULL at either end meaning unbounded. One rule covers
-# every constructor: `c(from, thresholds, to)`, with `by` generating the
+# The full edge list, infinite at either end meaning no limit. One rule covers
+# every constructor: `c(from, thresholds, to)`, with `width` generating the
 # interior thresholds.
-band_edges <- function(from, to, by, thresholds) {
-  if (!is.null(by) && !is.null(thresholds)) {
-    stop("Give either `by` or `thresholds`, not both.", call. = FALSE)
+band_edges <- function(from, to, width, thresholds) {
+  if (!is.null(width) && !is.null(thresholds)) {
+    stop("Give either `width` or `thresholds`, not both.", call. = FALSE)
   }
 
-  if (!is.null(by)) {
-    if (is.null(from) || is.null(to)) {
-      stop("`by` needs both `from` and `to`.", call. = FALSE)
+  if (!is.null(width)) {
+    if (is.infinite(from) || is.infinite(to)) {
+      stop("`width` needs a finite `from` and `to`.", call. = FALSE)
     }
-    by <- band_bound_years(by, "by")
-    if (by <= 0) stop("`by` must be positive.", call. = FALSE)
+    width <- band_bound_years(width, "width")
+    if (width <= 0) stop("`width` must be positive.", call. = FALSE)
 
-    steps <- (to - from) / by
+    steps <- (to - from) / width
     # Refused rather than rounded: a silent short final band is a reporting trap
     # once it reaches a chart axis.
     if (!isTRUE(all.equal(steps, round(steps))) || round(steps) < 1L) {
-      stop("`by` must divide `to - from` exactly.", call. = FALSE)
+      stop("`width` must divide `to - from` exactly.", call. = FALSE)
     }
-    # length.out rather than a `by` step, so the last edge is exactly `to`.
-    return(as.list(seq(from, to, length.out = round(steps) + 1L)))
+    # length.out rather than a `seq()` step, so the last edge is exactly `to`.
+    return(seq(from, to, length.out = round(steps) + 1L))
   }
 
-  if (is.null(thresholds)) return(list(from, to))
+  if (is.null(thresholds)) return(c(from, to))
 
   thresholds <- vapply(thresholds, band_bound_years, numeric(1L), what = "thresholds")
-  c(list(from), as.list(thresholds), list(to))
+  c(from, thresholds, to)
+}
+
+# An edge given as a limit of what a datey or a durationy can hold is the same
+# edge as an infinity, so it is made one here and every later step sees one form.
+band_open_limits <- function(edges, kind) {
+  limits <- switch(kind,
+    absolute = c(datey::valid_years_start, datey::valid_years_end),
+    offset = c(-1, 1) * (datey::valid_years_end - datey::valid_years_start),
+    return(edges)
+  )
+  edges[edges == limits[[1L]]] <- -Inf
+  edges[edges == limits[[2L]]] <- Inf
+  edges
 }
 
 band_check_increasing <- function(edges) {
-  known <- unlist(edges[!vapply(edges, is.null, logical(1L))])
-  if (length(known) > 1L && any(diff(known) <= 0)) {
+  if (any(diff(edges) <= 0)) {
     stop("Band edges must be strictly increasing.", call. = FALSE)
   }
-  if (length(known) == 0L) {
-    stop("A band needs at least one edge.", call. = FALSE)
+  if (!any(is.finite(edges))) {
+    stop("A band needs at least one finite edge.", call. = FALSE)
   }
 }
 
 # ---- terms and labels ------------------------------------------------------
 
+# AN INFINITE EDGE OF A DATE OR A DURATION IS THE LIMIT OF WHAT A DATEY CAN
+# HOLD, so the engine is always given a real bound. No date lies beyond the
+# valid years, and no two dates are further apart than their span.
+band_date_edge <- function(year) {
+  if (is.infinite(year)) {
+    year <- if (year < 0) datey::valid_years_start else datey::valid_years_end
+  }
+  get_single_valid_datey(year)
+}
+
+band_duration_edge <- function(years) {
+  if (is.infinite(years)) {
+    years <- sign(years) * (datey::valid_years_end - datey::valid_years_start)
+  }
+  get_single_valid_durationy(years)
+}
+
+# Whether a stored bound is one of those limits, and so no limit at all.
+band_edge_is_limit <- function(edge) {
+  if (is.null(edge)) return(TRUE)
+  span <- datey::valid_years_end - datey::valid_years_start
+  years <- as.numeric(edge)
+  if (datey::is_durationy(edge)) return(abs(years) == span)
+  years == datey::valid_years_start || years == datey::valid_years_end
+}
+
 band_term <- function(variable, lo, hi) {
   switch(variable$kind,
-    absolute = absolute_term(
-      if (is.null(lo)) NULL else get_single_valid_datey(lo),
-      if (is.null(hi)) NULL else get_single_valid_datey(hi)),
-    offset = offset_term(
-      variable$offset,
-      if (is.null(lo)) NULL else get_single_valid_durationy(lo),
-      if (is.null(hi)) NULL else get_single_valid_durationy(hi)),
+    absolute = absolute_term(band_date_edge(lo), band_date_edge(hi)),
+    offset = offset_term(variable$offset, band_duration_edge(lo), band_duration_edge(hi)),
     static = gate_term(band_gate_ast(variable$ast, lo, hi))
   )
 }
 
 # A banded time-invariant variable gates exposure rather than clipping it, so
-# it lowers to the clopen comparison written out. Only the bounds that exist
-# appear, so an unbounded side costs nothing at all.
+# it lowers to the clopen comparison written out. Only the finite bounds
+# appear, so a side with no limit costs nothing at all.
 band_gate_ast <- function(ast, lo, hi) {
-  lower <- if (is.null(lo)) NULL else it_call(">=", list(ast, it_lit(lo)))
-  upper <- if (is.null(hi)) NULL else it_call("<", list(ast, it_lit(hi)))
+  lower <- if (is.infinite(lo)) NULL else it_call(">=", list(ast, it_lit(lo)))
+  upper <- if (is.infinite(hi)) NULL else it_call("<", list(ast, it_lit(hi)))
   if (is.null(lower)) return(upper)
   if (is.null(upper)) return(lower)
   it_call("&", list(lower, upper))
@@ -267,27 +326,46 @@ band_number <- function(x) format(x, trim = TRUE, scientific = FALSE)
 # information a reader of the chart wants.
 band_group_name <- function(q) sub("^\\.i\\$", "", deparse1(q))
 
-band_name <- function(lo, hi) {
-  if (is.null(lo) && is.null(hi)) return("all")
-  if (is.null(lo)) return(paste0("< ", band_number(hi)))
-  if (is.null(hi)) return(paste0(">= ", band_number(lo)))
+# A date without its day fraction when that is zero, which is the usual case.
+band_date_text <- function(date) {
+  if (datey::to_ymdf(date)$day_fraction == 0) {
+    return(format(date, include_day_fraction = FALSE))
+  }
+  format(date)
+}
+
+band_at_least <- "\u2265 "
+
+# A year number is the start of a year exactly when it is whole, because
+# `datey(2010)` is 2010-01-01.0. Only a band with two such edges is named after
+# its years; any other band of `.t` is named after its dates.
+band_name <- function(lo, hi, kind) {
+  whole_years <- is.finite(lo) && is.finite(hi) && lo == floor(lo) && hi == floor(hi)
+  text <- if (identical(kind, "absolute") && !whole_years) {
+    function(x) band_date_text(band_date_edge(x))
+  } else {
+    band_number
+  }
+  if (is.infinite(lo)) return(paste0("< ", text(hi)))
+  if (is.infinite(hi)) return(paste0(band_at_least, text(lo)))
+  if (identical(kind, "absolute") && !whole_years) return(paste0(text(lo), " to ", text(hi)))
   paste0(band_number(lo), "-", band_number(hi))
 }
 
 # ---- the general constructors ----------------------------------------------
 
-build_band <- function(ast, group_name, from, to, by, thresholds) {
+build_band <- function(ast, group_name, from, to, width, thresholds) {
   variable <- band_variable(ast)
-  from <- band_bound_years(from, "from")
-  to <- band_bound_years(to, "to")
+  from <- band_bound_years(from, "from", may_be = -Inf)
+  to <- band_bound_years(to, "to", may_be = Inf)
 
-  edges <- band_edges(from, to, by, thresholds)
+  edges <- band_open_limits(band_edges(from, to, width, thresholds), variable$kind)
   band_check_increasing(edges)
 
   lapply(seq_len(length(edges) - 1L), function(i) {
     lo <- edges[[i]]
     hi <- edges[[i + 1L]]
-    new_include(list(band_term(variable, lo, hi)), group_name, band_name(lo, hi))
+    new_include(list(band_term(variable, lo, hi)), group_name, band_name(lo, hi, variable$kind))
   })
 }
 
@@ -299,31 +377,31 @@ build_one_band <- function(ast, group_name, from, to) {
 
 #' @rdname include
 #' @export
-band <- function(variable, from = NULL, to = NULL) {
+include_band <- function(variable, from, to) {
   q <- substitute(variable)
   build_one_band(it_capture(q, parent.frame()), band_group_name(q), from, to)
 }
 
 #' @rdname include
 #' @export
-bands <- function(variable, from = NULL, to = NULL, by = NULL, thresholds = NULL) {
+by_value <- function(variable, from, to, width = NULL, thresholds = NULL) {
   q <- substitute(variable)
   new_includes(build_band(it_capture(q, parent.frame()), band_group_name(q),
-                          from, to, by, thresholds))
+                          from, to, width, thresholds))
 }
 
 #' @rdname include
 #' @export
-age <- function(from = NULL, to = NULL) build_one_band(band_age_ast(), "age", from, to)
+include_age <- function(from, to) build_one_band(band_age_ast(), "age", from, to)
 
 #' @rdname include
 #' @export
-ages <- function(from = NULL, to = NULL, by = NULL, thresholds = NULL) {
-  new_includes(build_band(band_age_ast(), "age", from, to, by, thresholds))
+by_age <- function(from, to, width = NULL, thresholds = NULL) {
+  new_includes(build_band(band_age_ast(), "age", from, to, width, thresholds))
 }
 
-# `duration()` and `durations()` band the time since an origin, so they build
-# the same `.t - origin` shape `band()` already takes. `age()` is the special
+# `include_duration()` and `by_duration()` band the time since an origin, so they build
+# the same `.t - origin` shape `include_band()` already takes. `include_age()` is the special
 # case whose origin is birth.
 #
 # The origin is checked here rather than left to `band_variable`, which would
@@ -344,7 +422,7 @@ duration_group_name <- function(q) paste0("duration since ", band_group_name(q))
 
 #' @rdname include
 #' @export
-duration <- function(since, from = NULL, to = NULL) {
+include_duration <- function(since, from, to) {
   q <- substitute(since)
   build_one_band(duration_ast(it_capture(q, parent.frame())),
                  duration_group_name(q), from, to)
@@ -352,20 +430,20 @@ duration <- function(since, from = NULL, to = NULL) {
 
 #' @rdname include
 #' @export
-durations <- function(since, from = NULL, to = NULL, by = NULL, thresholds = NULL) {
+by_duration <- function(since, from, to, width = NULL, thresholds = NULL) {
   q <- substitute(since)
   new_includes(build_band(duration_ast(it_capture(q, parent.frame())),
-                          duration_group_name(q), from, to, by, thresholds))
+                          duration_group_name(q), from, to, width, thresholds))
 }
 
 #' @rdname include
 #' @export
-period <- function(from = NULL, to = NULL) build_one_band(it_time(), "period", from, to)
+include_period <- function(from, to) build_one_band(it_time(), "period", from, to)
 
 #' @rdname include
 #' @export
-periods <- function(from = NULL, to = NULL, by = NULL, thresholds = NULL) {
-  new_includes(build_band(it_time(), "period", from, to, by, thresholds))
+by_period <- function(from, to, width = NULL, thresholds = NULL) {
+  new_includes(build_band(it_time(), "period", from, to, width, thresholds))
 }
 
 # `include(expr)` and `indicator(expr)` build the SAME object and differ only in
@@ -377,8 +455,8 @@ periods <- function(from = NULL, to = NULL, by = NULL, thresholds = NULL) {
 include <- function(expr) {
   ast <- it_capture(substitute(expr), parent.frame())
   if (it_uses_t(ast)) {
-    stop("An `include` expression must not depend on time `.t`. Use `period()` ",
-         "or `band()` for a time interval.", call. = FALSE)
+    stop("An `include` expression must not depend on time `.t`. Use `include_period()` ",
+         "or `include_band()` for a time interval.", call. = FALSE)
   }
   new_indicator(ast)
 }
@@ -410,8 +488,10 @@ include_term_bounds <- function(term, .i) {
          call. = FALSE)
   }
   if (is.na(offset)) return(NULL)   # undefined offset -> no exposure
-  list(start = if (is.null(term$from)) NULL else offset + term$from,
-       end   = if (is.null(term$to))   NULL else offset + term$to)
+  # A bound at the limit is no bound, and adding it to the offset would leave
+  # the dates a datey can hold.
+  list(start = if (band_edge_is_limit(term$from)) NULL else offset + term$from,
+       end   = if (band_edge_is_limit(term$to))   NULL else offset + term$to)
 }
 
 #' @rdname include
@@ -496,10 +576,11 @@ subset_intersect <- function(a, b) {
 # ---- printing --------------------------------------------------------------
 
 format_include_bounds <- function(from, to) {
-  if (is.null(from) && is.null(to)) return("unbounded")
-  if (is.null(from)) return(sprintf("before %s", format(to)))
-  if (is.null(to)) return(sprintf("from %s", format(from)))
-  sprintf("[%s, %s)", format(from), format(to))
+  if (band_edge_is_limit(from) && band_edge_is_limit(to)) return("unbounded")
+  text <- function(edge) if (datey::is_datey(edge)) band_date_text(edge) else format(edge)
+  if (band_edge_is_limit(from)) return(paste0("< ", text(to)))
+  if (band_edge_is_limit(to)) return(paste0(band_at_least, text(from)))
+  sprintf("[%s, %s)", text(from), text(to))
 }
 
 format_include_term <- function(term) {
@@ -527,6 +608,6 @@ print.include <- function(x, ...) {
   } else {
     cat("<include: ", display_text(group_name(x)), " ", display_text(name(x)), ">\n", sep = "")
   }
-  for (term in x$terms) cat("  ", format_include_term(term), "\n", sep = "")
+  for (term in x$terms) cat("  ", display_text(format_include_term(term)), "\n", sep = "")
   invisible(x)
 }

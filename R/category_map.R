@@ -55,14 +55,14 @@ category_map_class <- c("category_map", "function")
 #'
 #' @description
 #' A `category_map` gives a value for every code of a naxp, such as a
-#' postcode, or of a [categorical()] domain. It is a function: a map `oac`
+#' postcode, or of a [category_domain()] domain. It is a function: a map `oac`
 #' applied to postcodes is `oac(postcodes)`.
 #'
 #' `keys` lists the codes the map gives values for, as a `naxp_encoded` or
-#' `categorical_encoded` vector, usually made with [encode()]; the map's source
+#' `category_codes` vector, usually made with [encode()]; the map's source
 #' is their domain. `values` gives the value for each key, in the same order.
 #' It may be a logical, integer or double vector, a `naxp_encoded` or
-#' `categorical_encoded` vector, or a data frame of those to give a struct of
+#' `category_codes` vector, or a data frame of those to give a struct of
 #' named fields. Logical and integer values may not be `NA`. Field names must
 #' start with a letter, use only ASCII letters, digits and underscores, and
 #' have no consecutive or trailing underscores; they are case-sensitive.
@@ -72,7 +72,7 @@ category_map_class <- c("category_map", "function")
 #' type of the values:
 #'
 #' * a double gives `NaN`;
-#' * a `naxp_encoded` or `categorical_encoded` value gives code 0, which is
+#' * a `naxp_encoded` or `category_codes` value gives code 0, which is
 #'   invalid;
 #' * a logical or an integer has no invalid value, so `undefined` must be
 #'   given;
@@ -87,13 +87,13 @@ category_map_class <- c("category_map", "function")
 #' down the values' order. Invalid values take no part in the check.
 #'
 #' Applying a map to a vector of its source gives a vector of its values, or a
-#' data frame for a struct. A map from a `categorical` also accepts text or a
+#' data frame for a struct. A map from a `category_domain` also accepts text or a
 #' factor, which is encoded in its source. `f(g(x))` applies `g` and then `f`.
 #' To make a single map that does both, use `compose_maps(f, g)`, which needs
 #' the values of `g` to be in the source of `f`. The result keeps nothing of
 #' `f` or `g`.
 #'
-#' @param keys The keys: a `naxp_encoded` or `categorical_encoded` vector. They
+#' @param keys The keys: a `naxp_encoded` or `category_codes` vector. They
 #'   must be unique and may not include code 0.
 #' @param values The value for each key.
 #' @param undefined The value for code 0 and every unlisted key, of the same
@@ -110,16 +110,16 @@ category_map_class <- c("category_map", "function")
 #' @examples
 #' # Socio-economic types 1 to 3, remapped into two clusters, with a third
 #' # cluster for types that are invalid or unlisted.
-#' types <- categorical(3, name = "types")
-#' clusters <- categorical(labels = c("low", "high", "unknown"), name = "clusters")
+#' types <- category_domain(3, name = "types")
+#' clusters <- category_domain(labels = c("low", "high", "unknown"), name = "clusters")
 #' to_cluster <- category_map(
-#'   keys = categorical_encoded(c(1, 2), types),
+#'   keys = category_codes(c(1, 2), types),
 #'   values = encode(c("low", "high"), clusters),
 #'   undefined = encode("unknown", clusters),
 #'   name = "to_cluster"
 #' )
 #' to_cluster
-#' to_cluster(categorical_encoded(c(3, 0, 1), types))
+#' to_cluster(category_codes(c(3, 0, 1), types))
 #'
 #' # A weight for each cluster, with 1 where none applies.
 #' weight <- category_map(
@@ -127,31 +127,31 @@ category_map_class <- c("category_map", "function")
 #'   values = c(1.1, 0.9, 1),
 #'   undefined = 1
 #' )
-#' weight(to_cluster(categorical_encoded(c(3, 0, 1), types)))
+#' weight(to_cluster(category_codes(c(3, 0, 1), types)))
 #'
 #' # The same as a single map.
 #' type_weight <- compose_maps(weight, to_cluster)
-#' type_weight(categorical_encoded(c(3, 0, 1), types))
+#' type_weight(category_codes(c(3, 0, 1), types))
 #'
 #' # A struct of two fields. The logical field needs an explicit undefined.
 #' details <- category_map(
-#'   keys = categorical_encoded(c(1, 3), types),
+#'   keys = category_codes(c(1, 3), types),
 #'   values = data.frame(weight = c(0.9, 1.2), flagged = c(FALSE, TRUE)),
 #'   undefined = data.frame(weight = NaN, flagged = FALSE)
 #' )
-#' details(categorical_encoded(c(1, 2, 3), types))
+#' details(category_codes(c(1, 2, 3), types))
 #' @export
 category_map <- function(keys, values, undefined = NULL, name = NULL) {
   if (is_naxp_encoded(keys)) {
     source <- naxp_of(keys)
     key_codes <- naxp_codes(keys)
     key_text <- paste0("code ", key_codes)
-  } else if (is_categorical_encoded(keys)) {
+  } else if (is_category_codes(keys)) {
     source <- domain(keys)
-    key_codes <- categorical_codes(keys)
-    key_text <- format.categorical_encoded(keys)
+    key_codes <- category_domain_codes(keys)
+    key_text <- format.category_codes(keys)
   } else {
-    stop("The keys of a `category_map` must be a `naxp_encoded` or a `categorical_encoded` ",
+    stop("The keys of a `category_map` must be a `naxp_encoded` or a `category_codes` ",
          "vector.", call. = FALSE)
   }
   if (any(key_codes == 0)) {
@@ -272,10 +272,10 @@ ensure_struct_fields <- function(values) {
   }
 }
 
-# One of "logical", "integer", "double", "naxp" or "categorical". A struct may
+# One of "logical", "integer", "double", "naxp" or "category". A struct may
 # not nest, so a data frame or a list is not a column type.
 column_value_type <- function(column, what) {
-  if (is_categorical_encoded(column)) return("categorical")
+  if (is_category_codes(column)) return("category")
   if (is_naxp_encoded(column)) return("naxp")
   if (is.factor(column)) {
     stop(what, " is a factor. Convert it with `encode()` first.", call. = FALSE)
@@ -286,7 +286,7 @@ column_value_type <- function(column, what) {
     if (is.double(column)) return("double")
   }
   stop(what, " must be logical, integer, double, or a `naxp_encoded` or ",
-       "`categorical_encoded` vector. Structs may not nest.", call. = FALSE)
+       "`category_codes` vector. Structs may not nest.", call. = FALSE)
 }
 
 checked_column_values <- function(column, what) {
@@ -311,7 +311,7 @@ same_column_type <- function(a, b) {
   type <- column_value_type(a, "A value")
   if (type != column_value_type(b, "A value")) return(FALSE)
   switch(type,
-    categorical = same_domain(domain(a), domain(b)),
+    category = same_domain(domain(a), domain(b)),
     naxp = same_naxp(naxp_of(a), naxp_of(b)),
     TRUE
   )
@@ -369,7 +369,7 @@ invalid_value_like <- function(values) {
   if (is.data.frame(values)) {
     return(new_struct(lapply(values, invalid_value_like), 1L))
   }
-  if (is_categorical_encoded(values)) return(new_categorical_encoded(0L, domain(values)))
+  if (is_category_codes(values)) return(new_category_codes(0L, domain(values)))
   if (is_naxp_encoded(values)) {
     return(new_naxp_encoded_codes(if (is.integer(naxp_codes(values))) 0L else 0, naxp_of(values)))
   }
@@ -392,10 +392,10 @@ take_map_values <- function(values, index, fill = NULL) {
 
 take_column_values <- function(column, index, fill) {
   missing <- is.na(index)
-  if (is_categorical_encoded(column)) {
-    codes <- categorical_codes(column)[index]
-    if (any(missing)) codes[missing] <- categorical_codes(fill)
-    return(new_categorical_encoded(codes, domain(column)))
+  if (is_category_codes(column)) {
+    codes <- category_domain_codes(column)[index]
+    if (any(missing)) codes[missing] <- category_domain_codes(fill)
+    return(new_category_codes(codes, domain(column)))
   }
   if (is_naxp_encoded(column)) {
     codes <- naxp_codes(column)[index]
@@ -411,11 +411,11 @@ take_column_values <- function(column, index, fill) {
 # not go down the values' order. Code 0 is not a category on either side, so
 # neither the source's code 0 nor an invalid value takes part.
 ensure_order_is_kept <- function(source, dense_values) {
-  if (!is_ordered_domain(source) || !is_categorical_encoded(dense_values) ||
+  if (!is_ordered_domain(source) || !is_category_codes(dense_values) ||
       !is_ordered_domain(domain(dense_values))) {
     return(invisible())
   }
-  value_codes <- categorical_codes(dense_values)[source$sorted_codes + 1L]
+  value_codes <- category_domain_codes(dense_values)[source$sorted_codes + 1L]
   value_codes <- value_codes[value_codes != 0L]
   value_ranks <- category_ranks(domain(dense_values))[value_codes + 1L]
   if (is.unsorted(value_ranks)) {
@@ -444,11 +444,11 @@ apply_category_map <- function(map, x) {
   if (is.character(x) || is.factor(x)) {
     x <- encode(x, source)
   }
-  if (!is_categorical_encoded(x) || !same_domain(domain(x), source)) {
+  if (!is_category_codes(x) || !same_domain(domain(x), source)) {
     stop("This map looks up categories in the domain ", domain_label(source), ".",
          call. = FALSE)
   }
-  take_map_values(map_values(map), categorical_codes(x) + 1L)
+  take_map_values(map_values(map), category_domain_codes(x) + 1L)
 }
 
 #' @rdname category_map
@@ -457,7 +457,7 @@ compose_maps <- function(f, g, name = NULL) {
   ensure_is_category_map(f)
   ensure_is_category_map(g)
   g_values <- map_values(g)
-  if (!map_value_type(g) %in% c("categorical", "naxp") ||
+  if (!map_value_type(g) %in% c("category", "naxp") ||
       !same_domain(domain(g_values), map_source(f))) {
     stop("`compose_maps(f, g)` needs the values of `g` to be in the source of `f`.",
          call. = FALSE)
@@ -527,7 +527,7 @@ print.category_map <- function(x, ...) {
 
 describe_value_type <- function(values, value_type) {
   switch(value_type,
-    categorical = paste0("categorical (", domain_label(domain(values)), ")"),
+    category = paste0("category (", domain_label(domain(values)), ")"),
     naxp = paste0("naxp ", naxp_pattern(naxp_of(values))),
     struct = paste0("struct (", paste(names(values), collapse = ", "), ")"),
     value_type

@@ -26,7 +26,7 @@ batch(
 )
 }
 \arguments{
-\item{...}{Named calls to \strong{logmu} analyses: \code{\link[=aev]{aev()}}, \code{\link[=fit]{fit()}} or
+\item{...}{Named calls to \strong{logmu} analyses: \code{\link[=aev]{aev()}}, \code{\link[=fit_model]{fit_model()}} or
 \code{\link[=compare_models]{compare_models()}}. Each name becomes a name in the result and may not
 begin with a dot.}
 
@@ -57,8 +57,9 @@ its own.
 
 Every dotted argument supplies a default for the analyses inside. An analysis
 naming its own value wins; the batch's applies when it has none; it is an
-error only when neither supplies one. So \code{overdispersion} remains required
-without \strong{logmu} ever assuming a value for it.
+error only when neither supplies one. So \code{weight} and \code{overdispersion} remain
+required without \strong{logmu} ever assuming a value for either: each analysis
+takes them from its own call or from \code{.weight} and \code{.overdispersion}.
 
 The dot marks a batch setting, and it is what stops a setting colliding with
 an analysis you have named. \strong{An element of a batch may not be named with a
@@ -89,7 +90,7 @@ per distinct interval.
 
 \section{Fits in a batch}{
 
-\code{\link[=fit]{fit()}} and \code{\link[=compare_models]{compare_models()}} may be batched alongside \code{\link[=aev]{aev()}}. The pass
+\code{\link[=fit_model]{fit_model()}} and \code{\link[=compare_models]{compare_models()}} may be batched alongside \code{\link[=aev]{aev()}}. The pass
 each makes over the population, for \eqn{Z} and the figures its header
 reports, joins the batch's shared pass. Once that pass is over, every model
 in the batch -- each fit's, and each candidate of each comparison -- is
@@ -97,7 +98,7 @@ fitted together: each iteration's walk of the data serves every model still
 iterating, and each converges on its own. The answers are exactly those of
 the same calls made alone; only the time taken changes.
 
-\strong{A fit that fails does not stop the batch.} Where a lone \code{fit()} would
+\strong{A fit that fails does not stop the batch.} Where a lone \code{fit_model()} would
 raise an error because the model is not identifiable or did not converge,
 its element holds that error instead -- a condition of class \code{fit_failure},
 carrying the message and the engine's \code{status} -- and one warning names
@@ -125,7 +126,7 @@ b <- batch(
   .overdispersion = 2,
   .weight         = .i$pension,
   light = aev(mortality = mortality_const(log_mu = -4.5)),
-  heavy = aev(mortality = mortality_const(log_mu = -4.0), overdispersion = 1)
+  heavy = aev(mortality = mortality_const(log_mu = -4.0), weight = 1, overdispersion = 1)
 )
 
 b$light

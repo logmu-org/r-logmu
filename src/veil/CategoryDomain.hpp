@@ -18,7 +18,7 @@
 namespace veil
 {
 
-// The set of codes a category value can take: a declared `categorical`, or a naxp.
+// The set of codes a category value can take: a declared `category_domain`, or a naxp.
 //
 // Codes 1..size are the categories and code 0 is invalid. A categorical may label its codes and may
 // order them; without labels the text of code i is its plain decimal digits. A naxp is identified by

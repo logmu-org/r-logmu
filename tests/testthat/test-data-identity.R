@@ -84,7 +84,7 @@ test_that("valuation data has one record for each person", {
 })
 
 test_that("identity may be of any type that can name a person", {
-  who <- categorical(labels = c("x", "y", "z"))
+  who <- category_domain(labels = c("x", "y", "z"))
   for (identity in list(c(1, 2, 1), c(1L, 2L, 1L), c("x", "y", "x"), factor(c("x", "y", "x")),
                         encode(c("x", "y", "x"), who))) {
     expect_error(value(identity), "see rows 1 and 3.", fixed = TRUE)
@@ -104,7 +104,7 @@ test_that("a naxp can be an identity", {
 
 test_that("a missing identity is an error", {
   for (identity in list(c(1, NA, 3), c(1, Inf, 3), c(1L, NA, 3L), c("a", NA, "c"), c("a", " ", "c"),
-                        factor(c("a", NA, "c")), encode(c("a", NA, "c"), categorical(labels = c("a", "c"))))) {
+                        factor(c("a", NA, "c")), encode(c("a", NA, "c"), category_domain(labels = c("a", "c"))))) {
     expect_error(value(identity), "missing or invalid values: see row 2.", fixed = TRUE)
   }
 })
