@@ -47,6 +47,12 @@ inline char visitTimeVarying(const Tree& tree, NodeId id, std::vector<char>& fla
         {
             result = 1; // A vector source, whatever its arguments.
         }
+        else if (call.op == Op::Acc)
+        {
+            // A running integral varies over time even when its integrand does not: the integral
+            // of a constant from the start of the grid is that constant times the time elapsed.
+            result = 1;
+        }
         else if (call.op == Op::Integrate || call.op == Op::DiedValue)
         {
             result = 0; // A finalise collapses a vector to a scalar.

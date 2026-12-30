@@ -572,6 +572,34 @@ private:
                 return;
             }
 
+            case Op::Acc:
+            {
+                // The running integral of the argument from the start of the grid to each sample
+                // point, by the same midpoint rule `integrate` uses: every interval before the
+                // sample point in full, and half of the interval the sample point is the middle of.
+                // The death slot, where there is one, holds the integral over the whole exposure.
+                //
+                // EVERY MIDPOINT IS WALKED WHATEVER THE DEMAND, because each slot is built from the
+                // ones before it. The sum runs in slot order and nothing reorders it, so the answer
+                // is a function of the data alone.
+                const Lane integrand = this->laneOf(instruction.args[0]);
+                const double fullWidth = yearsFromClicks(this->grid.deltaTClicks);
+                double before = 0.0;
+                for (int slot = 0; slot < this->grid.integrationSlots; ++slot)
+                {
+                    const double width =
+                        slot < this->grid.fullSlots ? fullWidth : this->grid.finalWidthYears;
+                    const double value = integrand.at(slot);
+                    out[static_cast<size_t>(slot)] = before + value * (0.5 * width);
+                    before += value * width;
+                }
+                if (this->grid.hasDeathSlot)
+                {
+                    out[static_cast<size_t>(this->grid.integrationSlots)] = before;
+                }
+                return;
+            }
+
             case Op::Select:
             {
                 // The condition does not vary over time, so the choice is made once and then the

@@ -224,12 +224,7 @@ test_that("a short period is too short to tell", {
   expect_identical(autoplot(data)$title, "Exposure through time")
 })
 
-test_that("every record counts once, whatever its count", {
-  birth <- even_births(1L)
-  plain <- val_data(list(birth = birth), as_at = datey::datey(2020))
-  counted <- val_data(list(birth = birth, count = rep(100, length(birth))), as_at = datey::datey(2020))
-  expect_identical(data_counts(plain), data_counts(counted))
-})
+# What a `count` does to the findings is tested in `test-data-count.R`.
 
 test_that("data with no records is summarised", {
   empty <- val_data(list(birth = datey::datey(numeric())), as_at = datey::datey(2020))

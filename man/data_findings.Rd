@@ -51,7 +51,7 @@ A test fails if the count is both large enough to matter and unlikely to have
 arisen by chance in data of that size:
 \itemize{
 \item \code{JOIN-SPIKE} and \code{EXIT-SPIKE} compare each month with the median month. The
-excess must be more than 1\% of all the records. Records that start at
+excess must be more than 1\% of all the individuals. Records that start at
 \code{exp_start} or end at \code{exp_end} are left out.
 \item \code{DEATHS-LATE} compares the last three months with the same months in earlier
 years, allowing for the time under observation but not for age. The shortfall must be more
@@ -65,7 +65,7 @@ more than one and a half times the average.
 \item \code{BIRTH-YEAR} compares with the highest of the two years before and the two
 years after. The count must be more than twice that. A year also fails,
 however small its count, if ten or more years with no births separate it from
-the main group of years, unless 10\% or more of all the records are cut off in
+the main group of years, unless 10\% or more of all the individuals are cut off in
 that way. This part does not depend on \code{significance}.
 }
 
@@ -87,9 +87,9 @@ A small dataset may pass a test only because nothing could have failed it. A
 test that passes is reported as having too little data unless it would have
 found:
 \itemize{
-\item 10\% of all the records joining or leaving in one month
+\item 10\% of all the individuals joining or leaving in one month
 \item half of the deaths in the last three months missing
-\item 2\% of all the records having the same wrong day, or the same wrong year, of
+\item 2\% of all the individuals having the same wrong day, or the same wrong year, of
 birth
 \item twice as many births as expected on the first of the other months.
 }
@@ -97,7 +97,11 @@ birth
 
 \section{Counting}{
 
-Every record counts once, whatever its \code{count}.
+A record with a \code{count} stands for that many individuals, and it is
+individuals that are counted. The findings are those of the same data with
+every such record written out \code{count} times, so data that has been grouped
+with dates of birth put on one day of the year will have findings about
+those dates. Without a \code{count} column each record is one individual.
 }
 
 \seealso{

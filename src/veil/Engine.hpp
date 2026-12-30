@@ -89,9 +89,18 @@ struct ChunkTally final
 // `partial` points at this chunk's own `outputCount` accumulators, and `contributions` is null unless
 // the caller wants the diagnostic per-individual values. Neither is read by anyone else while this
 // runs -- see the entry points for why that is true by construction rather than by convention.
+//
+// `counts` IS THE DATASET'S `count` COLUMN, or null where it has none. A record with a count stands
+// for that many identical records, so everything it adds to a total is multiplied by its count, and
+// this is the one place that happens. THE COUNT ENTERS ONCE WHATEVER THE OUTPUT IS: a second moment
+// such as E(w^2) is the sum of that many equal terms, which is the count times one of them and not
+// the count squared. That is what separates a count from a weight, and why it is applied here rather
+// than folded into an expression. A count need not be a whole number. The host has checked that
+// every count is finite and not negative.
 inline void runOneChunk(
     const Block& block,
     const std::vector<const ColumnView*>& columns,
+    const double* const counts,
     size_t records,
     size_t chunk,
     double* const partial,
@@ -113,7 +122,8 @@ inline void runOneChunk(
 
         for (size_t output = 0; output < outputCount; ++output)
         {
-            const double value = interpreter.outputAsNumber(output);
+            const double single = interpreter.outputAsNumber(output);
+            const double value = counts == nullptr ? single : counts[record] * single;
             partial[output] += value;
             if (contributions != nullptr)
             {
@@ -134,6 +144,9 @@ inline void runOneChunk(
 // `threadCount` follows resolveThreadCount: 1 runs on the calling thread and spawns nothing, 0 asks
 // for as many threads as the machine reports, anything else is taken literally. IT CANNOT MOVE AN
 // ANSWER -- see the note on summation order above -- which is the only reason it is safe to expose.
+//
+// `counts` is the dataset's `count` column, one for each record, or null where it has none. See
+// `runOneChunk`.
 //
 // `hostPoll` is called only by the calling thread, only between chunks, and answers true when the
 // host wants to stop. It may be empty. See ThreadPool.hpp for why the core takes a callback here
@@ -156,7 +169,8 @@ inline CalculationResult runCalculation(
     size_t records,
     bool keepContributions,
     size_t threadCount = 1,
-    const std::function<bool()>& hostPoll = {})
+    const std::function<bool()>& hostPoll = {},
+    const double* const counts = nullptr)
 {
     const std::vector<OperandId>& outputs = block.outputs();
     const size_t outputCount = outputs.size();
@@ -190,6 +204,7 @@ inline CalculationResult runCalculation(
         runOneChunk(
             block,
             columns,
+            counts,
             records,
             chunk,
             partials.data() + chunk * outputCount,
@@ -252,7 +267,8 @@ inline std::vector<CalculationResult> runCalculations(
     size_t records,
     bool keepContributions,
     size_t threadCount = 1,
-    const std::function<bool()>& hostPoll = {})
+    const std::function<bool()>& hostPoll = {},
+    const double* const counts = nullptr)
 {
     const size_t blockCount = blocks.size();
     std::vector<CalculationResult> results(blockCount);
@@ -308,6 +324,7 @@ inline std::vector<CalculationResult> runCalculations(
         runOneChunk(
             block,
             columns,
+            counts,
             records,
             chunk,
             partials[blockIndex].data() + chunk * block.outputs().size(),

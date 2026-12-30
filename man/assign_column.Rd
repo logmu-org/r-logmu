@@ -4,11 +4,23 @@
 \alias{assign_column}
 \alias{$<-.exp_data}
 \alias{$<-.val_data}
+\alias{[[<-.exp_data}
+\alias{[[<-.val_data}
+\alias{[<-.exp_data}
+\alias{[<-.val_data}
 \title{Add or assign a data column}
 \usage{
 \method{$}{exp_data}(x, name) <- value
 
 \method{$}{val_data}(x, name) <- value
+
+\method{[[}{exp_data}(x, i) <- value
+
+\method{[[}{val_data}(x, i) <- value
+
+\method{[}{exp_data}(x, i, j) <- value
+
+\method{[}{val_data}(x, i, j) <- value
 }
 \arguments{
 \item{x}{The \code{exp_data} or \code{val_data}.}
@@ -16,10 +28,17 @@
 \item{name}{The \code{name} of the column to assign.}
 
 \item{value}{The column values.}
+
+\item{i, j}{The column, or the rows and columns, as for a data frame.}
 }
 \value{
 The updated \code{exp_data} or \code{val_data}.
 }
 \description{
 Add or assign a data column to \code{exp_data} or \code{val_data}.
+
+Every form of assignment is checked as the data was when it was made, so a
+\code{count} that is negative or not finite is an error however it is assigned.
+Assigning to chosen rows, as in \code{x[rows, "count"] <- value}, checks the whole
+data again.
 }

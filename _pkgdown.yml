@@ -170,6 +170,12 @@ reference:
   contents:
   - cluster_categories
   - add_penalty
+- title: Present values
+  contents:
+  - pv_metric
+  - annuity
+  - pv
+  - solve_equivalent
 - title: Running several analyses at once
   contents:
   - batch

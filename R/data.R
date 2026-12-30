@@ -111,8 +111,10 @@ as_at <- function(x) {
 #'
 #' There *must* be a `birth` date column.
 #'
-#' A `count` column is optional. If present it must be numeric, non-negative
-#' and finite. Rows with a nil count are dropped.
+#' A `count` column is optional. A row with a count stands for that many
+#' identical rows, and every calculation treats it so. A count need not be a
+#' whole number. It must be numeric, non-negative and finite, and anything else
+#' is an error at once. Rows with a nil count are dropped.
 #'
 #' An `identity` column is optional. It says who each record is about, so that
 #' **logmu** can check that nobody is counted twice. See the section below.
@@ -259,8 +261,14 @@ val_from_exp_data <- function(exp_data, as_at = NULL) {
 #'
 #' Add or assign a data column to `exp_data` or `val_data`.
 #'
+#' Every form of assignment is checked as the data was when it was made, so a
+#' `count` that is negative or not finite is an error however it is assigned.
+#' Assigning to chosen rows, as in `x[rows, "count"] <- value`, checks the whole
+#' data again.
+#'
 #' @param x The `exp_data` or `val_data`.
 #' @param name The `name` of the column to assign.
+#' @param i,j The column, or the rows and columns, as for a data frame.
 #' @param value The column values.
 #' @returns The updated `exp_data` or `val_data`.
 #' @name assign_column
@@ -280,6 +288,46 @@ NULL
   columns <- unclass(x)
   columns[[name]] <- value
   new_val_data(columns, as_at = as_at(x), new_col_name = name)
+}
+
+# `[[<-` AND `[<-` GO THROUGH THE SAME CHECKS AS `$<-`. Without these methods
+# the data frame's own would be used alone, and a bad value in a special column
+# -- a NaN `count`, say -- would reach the engine unchecked.
+#
+# The assignment is done as a data frame does it and the result is then checked.
+# A whole column by name is checked as `$<-` checks it. Anything else, such as
+# chosen rows, is checked from scratch, which leaves nothing to reason about.
+assigned_column_name <- function(i) {
+  if (is.character(i) && length(i) == 1L && !is.na(i)) i
+}
+
+#' @rdname assign_column
+#' @export
+`[[<-.exp_data` <- function(x, i, value) {
+  assigned <- NextMethod()
+  new_exp_data(exp_data_columns(assigned), exp_start = exp_start(x), exp_end = exp_end(x),
+               new_col_name = assigned_column_name(i))
+}
+
+#' @rdname assign_column
+#' @export
+`[[<-.val_data` <- function(x, i, value) {
+  assigned <- NextMethod()
+  new_val_data(exp_data_columns(assigned), as_at = as_at(x), new_col_name = assigned_column_name(i))
+}
+
+#' @rdname assign_column
+#' @export
+`[<-.exp_data` <- function(x, i, j, value) {
+  assigned <- NextMethod()
+  new_exp_data(exp_data_columns(assigned), exp_start = exp_start(x), exp_end = exp_end(x))
+}
+
+#' @rdname assign_column
+#' @export
+`[<-.val_data` <- function(x, i, j, value) {
+  assigned <- NextMethod()
+  new_val_data(exp_data_columns(assigned), as_at = as_at(x))
 }
 
 ###### Internal ctors ######

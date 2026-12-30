@@ -441,6 +441,8 @@ struct FitJob final
 // fit run alongside others is bit-identical to the same fit run alone. That is also why `runFit`
 // below is this function with one job rather than a loop of its own.
 //
+// `counts` is the dataset's `count` column or null, handed to every walk. See `runOneChunk`.
+//
 // EVERY JOB IS VALIDATED BEFORE ANY RECORD IS READ, so one bad job fails the call the same way
 // whether or not the others would have run. An exception raised during a walk fails the whole call,
 // as it would a single fit. AN INTERRUPT STOPS EVERY FIT, since it cuts every block's walk short at
@@ -450,7 +452,8 @@ inline std::vector<FitResult> runFits(
     const std::vector<const ColumnView*>& columns,
     size_t records,
     size_t threads,
-    const std::function<bool()>& interrupted)
+    const std::function<bool()>& interrupted,
+    const double* const counts = nullptr)
 {
     std::vector<const Block*> distinct;
     distinct.reserve(jobs.size());
@@ -488,7 +491,7 @@ inline std::vector<FitResult> runFits(
         if (walking.empty()) { break; }
 
         const std::vector<CalculationResult> calculations =
-            runCalculations(blocks, columns, records, false, threads, interrupted);
+            runCalculations(blocks, columns, records, false, threads, interrupted, counts);
 
         if (calculations.front().interrupted)
         {
@@ -519,10 +522,11 @@ inline FitResult runFit(
     bool offDiagonalsOmitted,
     const FitControl& control,
     size_t threads,
-    const std::function<bool()>& interrupted)
+    const std::function<bool()>& interrupted,
+    const double* const counts = nullptr)
 {
     const std::vector<FitJob> jobs{FitJob{&block, terms, offDiagonalsOmitted, control}};
-    return std::move(runFits(jobs, columns, records, threads, interrupted).front());
+    return std::move(runFits(jobs, columns, records, threads, interrupted, counts).front());
 }
 
 } // namespace veil

@@ -133,6 +133,10 @@ std::optional<veil::Op> opFromRName(std::string_view name, size_t arity)
     // Never written by a user: R's capture builds it when a call's head is a category map.
     if (name == "map_lookup") { return veil::Op::MapLookup; }
 
+    // Never written by a user either: R's present value code builds it. The running integral from
+    // the start of an individual's time vector.
+    if (name == "accumulate") { return veil::Op::Acc; }
+
     return std::nullopt;
 }
 
@@ -1609,6 +1613,22 @@ std::vector<const veil::ColumnView*> viewsByColumnId(
     return views;
 }
 
+// The dataset's `count` column, one for each record, or null where it has none.
+//
+// EVERY ENTRY POINT THAT TOTALS OVER A DATASET HANDS THIS TO THE ENGINE, which multiplies each
+// record's contribution by it, so that a record with a count behaves as that many records. The
+// entry points that return a value for each individual do not: a value for one individual is not a
+// total. `exp_data()` and `val_data()` have checked that every count is finite and not negative.
+const double* recordCounts(const veil::ColumnSet& set)
+{
+    const std::optional<veil::ColumnId> id = set.find("count");
+    if (!id.has_value()) { return nullptr; }
+
+    const veil::ColumnView& view = set.at(*id);
+    if (view.type.type != veil::Type::Double) { cpp11::stop("Column `count` must be a numeric."); }
+    return view.doubles();
+}
+
 // Runs a lowered block once per individual and hands back one R value per individual, in the R type
 // the block's output operand calls for.
 // Loads one individual for an entry point that wants a value for every one of them.
@@ -2362,6 +2382,7 @@ size_t runDisjointCheck(
     veil::DomainTable& domains,
     const veil::ExposureColumns& exposure,
     const std::vector<const veil::ColumnView*>& views,
+    const double* counts,
     size_t records,
     size_t threads,
     std::vector<double>& totals)
@@ -2400,7 +2421,7 @@ size_t runDisjointCheck(
     runBlockPipeline(block);
 
     const veil::CalculationResult calculation =
-        veil::runCalculation(block, views, records, false, threads, userInterruptIsPending);
+        veil::runCalculation(block, views, records, false, threads, userInterruptIsPending, counts);
     if (calculation.interrupted) { cpp11::stop("The veil calculation was interrupted."); }
 
     totals = calculation.totals;
@@ -2453,7 +2474,8 @@ cpp11::list cpp_veil_aev(
     // default is veil::DefaultThreadCount, and it belongs on `aev()` when that lands.
     const size_t threadCount = static_cast<size_t>(threads);
     const veil::CalculationResult calculation = veil::runCalculation(
-        block, views, static_cast<size_t>(records), true, threadCount, userInterruptIsPending);
+        block, views, static_cast<size_t>(records), true, threadCount, userInterruptIsPending,
+        recordCounts(set));
 
     // Raised here rather than delivered by R, because the poll consumed the pending interrupt. Every
     // worker has been joined by the time this runs, so there is nothing still touching the results.
@@ -2579,7 +2601,7 @@ cpp11::list cpp_veil_fit(
 
         const veil::CalculationResult calculation = veil::runCalculation(
             block, views, static_cast<size_t>(records), keep_contributions, threadCount,
-            userInterruptIsPending);
+            userInterruptIsPending, recordCounts(set));
 
         if (calculation.interrupted) { cpp11::stop("The veil calculation was interrupted."); }
 
@@ -2807,6 +2829,7 @@ cpp11::writable::list runFitSpecs(
             const auto pairs = veil::disjointCheckPairs(static_cast<size_t>(terms.size()));
             const size_t bad = runDisjointCheck(terms, spec.include, columnNames, columnTypes,
                                                 constraints, encoding.domains, exposure, views,
+                                                recordCounts(set),
                                                 static_cast<size_t>(records),
                                                 static_cast<size_t>(threads), checkTotals);
             if (bad < pairs.size())
@@ -2849,7 +2872,7 @@ cpp11::writable::list runFitSpecs(
 
     const std::vector<veil::FitResult> fits = veil::runFits(
         jobs, views, static_cast<size_t>(records), static_cast<size_t>(threads),
-        userInterruptIsPending);
+        userInterruptIsPending, recordCounts(set));
 
     // An interrupt stops every fit at once, so any one of them having stopped means they all have.
     for (const veil::FitResult& fit : fits)
@@ -3091,7 +3114,8 @@ cpp11::list cpp_veil_run(
         static_cast<size_t>(records),
         keep_contributions,
         threadCount,
-        userInterruptIsPending);
+        userInterruptIsPending,
+        recordCounts(set));
 
     // An interrupt stops the whole batch, so one result reporting it means none of them is safe to
     // read. Raised here rather than delivered by R, because the poll consumed the pending interrupt.

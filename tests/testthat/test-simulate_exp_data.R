@@ -287,3 +287,47 @@ test_that("a per-life bound is a datey clipped to the period, with NA as the per
   expect_error(simulate_bound(c(2010, 2016), "E2R_start", 2L, start, later = TRUE),
                "must be a `datey` column")
 })
+
+test_that("a row of `lives` with a count is simulated as that many people", {
+  lives <- population(40)
+  count <- rep(c(1, 3, 0, 2), length.out = 40)
+  rows <- rep(seq_along(count), count)
+  truth <- mortality_gompertz(log_mu_0 = -3)
+
+  grouped <- simulate_exp_data(truth, seed = 5, lives = cbind(lives, count = count),
+                               exp_start = years(2015), exp_end = years(2020))
+  each <- simulate_exp_data(truth, seed = 5, lives = lives[rows, ],
+                            exp_start = years(2015), exp_end = years(2020))
+
+  # The same draws as the rows written out, so the same data, and no `count`.
+  expect_false("count" %in% names(grouped))
+  expect_identical(nrow(grouped), length(rows))
+  expect_identical(unclass(grouped), unclass(each))
+
+  # The people of one row do not share a fate.
+  members <- which(rows == 2L)
+  ends_differ <- tapply(clicks_of(grouped$E2R_end), rows, function(x) length(unique(x)) > 1L)
+  expect_true(any(ends_differ))
+  expect_identical(clicks_of(grouped$birth)[members], rep(clicks_of(lives$birth)[2L], 3L))
+
+  # A count of 1 throughout changes nothing but the column.
+  plain <- simulate_exp_data(truth, seed = 5, lives = lives,
+                             exp_start = years(2015), exp_end = years(2020))
+  ones <- simulate_exp_data(truth, seed = 5, lives = cbind(lives, count = 1),
+                            exp_start = years(2015), exp_end = years(2020))
+  expect_identical(unclass(ones), unclass(plain))
+})
+
+test_that("a count in `lives` is checked as in data, and must be whole", {
+  lives <- population(4)
+  run <- function(count) {
+    simulate_exp_data(mortality_gompertz(), lives = cbind(lives, count = count),
+                      exp_start = years(2015), exp_end = years(2020))
+  }
+  for (bad in list(NaN, NA_real_, Inf, -1)) {
+    expect_error(run(c(1, bad, 1, 1)),
+                 "A `count` column must be non-negative and finite: see row 2.", fixed = TRUE)
+  }
+  expect_error(run(c(1, 2, 2.5, 1e-9)), "to be a whole number.*see rows 3, 4\\.")
+  expect_error(run(rep(0, 4)), "count` of nil")
+})

@@ -54,8 +54,10 @@ backticks, as in \code{.i$`pension amount`}.
 
 There \emph{must} be a \code{birth} date column.
 
-A \code{count} column is optional. If present it must be numeric, non-negative
-and finite. Rows with a nil count are dropped.
+A \code{count} column is optional. A row with a count stands for that many
+identical rows, and every calculation treats it so. A count need not be a
+whole number. It must be numeric, non-negative and finite, and anything else
+is an error at once. Rows with a nil count are dropped.
 
 An \code{identity} column is optional. It says who each record is about, so that
 \strong{logmu} can check that nobody is counted twice. See the section below.

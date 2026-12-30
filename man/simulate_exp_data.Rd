@@ -59,6 +59,14 @@ than death: withdrawal, transfer out, a record closed. \code{NA} means no such
 date. Absent, no life has one.
 }
 
+\code{lives} may also have a \code{count} column, checked as it is in \code{\link[=exp_data]{exp_data()}}. A
+row with a count stands for that many people, and each of them is simulated
+separately, so the result has that many records for the row and no \code{count}
+column. A count that is not a whole number is an error here, because a part
+of a person cannot be given a death of their own. A row with a nil count is
+dropped. The result can be large: it starts with as many records as the
+counts add up to.
+
 Each life is observed from \code{max(E2R_start, exp_start)} to the earliest of
 its death, its \code{E2R_cap} and \code{exp_end}. A death before the cap is a death and
 the cap plays no part; a life still alive at the cap is censored there. Lives

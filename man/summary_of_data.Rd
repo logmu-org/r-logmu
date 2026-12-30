@@ -33,8 +33,13 @@ have just loaded. A list of \link[=data_findings]{findings} follows, which are
 features that often come from how the data was recorded, such as too many
 births on 1 January.
 
-Every record counts once, whatever its \code{count}, and dates are those left after
-trimming to the experience period.
+A record with a \code{count} stands for that many individuals, and every figure is
+for individuals: it is what the same data would give with every such record
+written out \code{count} times. The one exception is the \code{count} column itself,
+which is described record by record. Without a \code{count} column each record is
+one individual.
+
+Dates are those left after trimming to the experience period.
 }
 \details{
 What is given depends on the type of the column:
@@ -52,11 +57,18 @@ place of \code{Invalid}.
 none of these.
 }
 
-\code{Commonest} has the five values with the most records, and the number of
-records for each. Only values that occur more than once are included, so there
-is no \code{Commonest} if every valid value is different, as in a column of
+\code{Commonest} has the five values with the most individuals, and the number of
+individuals for each. Only values that occur more than once are included, so
+there is no \code{Commonest} if every valid value is different, as in a column of
 identifiers. '+ others' means that at least one value left out has as many
-records as the last one shown.
+individuals as the last one shown.
+
+The quartiles are those of \code{\link[stats:quantile]{stats::quantile()}}. With a \code{count} that is not
+whole, a value is taken to fill a stretch as long as its count in the list of
+values in order.
+
+The first line has the number of records and, if there is a \code{count} column,
+the number of individuals.
 
 Dates are printed to one decimal place of a day and numbers to four significant
 figures. The figures in the list are not rounded.

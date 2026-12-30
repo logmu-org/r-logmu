@@ -171,7 +171,10 @@ constexpr std::array<OpInfo, static_cast<size_t>(Op::Count_)> opTable = {{
     {Op::Round,       "round",       1, OpCategory::Arithmetic, ResultRule::AlwaysDouble, true,  true},
     {Op::Trunc,       "trunc",       1, OpCategory::Arithmetic, ResultRule::AlwaysDouble, true,  true},
     {Op::Sign,        "sign",        1, OpCategory::Arithmetic, ResultRule::AlwaysDouble, true,  true},
-    {Op::Acc,         "acc",         1, OpCategory::Arithmetic, ResultRule::AlwaysDouble, true,  false},
+    // The running integral over the time vector, from the start of the grid to each sample point.
+    // ALWAYS A TIME VECTOR, even of a per-individual scalar, and NOT slot-aligned: slot i reads every
+    // slot up to i. The tagging and slot-demand passes and the interpreter each handle it by name.
+    {Op::Acc,         "acc",         1, OpCategory::Arithmetic, ResultRule::AlwaysDouble, true,  true},
 
     {Op::Add,         "add",         2, OpCategory::Arithmetic, ResultRule::SameAsArgs,   true,  true},
     {Op::Sub,         "sub",         2, OpCategory::Arithmetic, ResultRule::SameAsArgs,   true,  true},

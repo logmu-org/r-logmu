@@ -38,16 +38,15 @@ namespace detail
 
 // Whether slot i of an op's result depends only on slot i of its arguments.
 //
-// EVERY OP VEIL HAS TODAY IS SLOT-ALIGNED EXCEPT THE TWO FINALISING ONES, and that is what makes
-// the demand propagate straight through an expression: if only the death slot of a product is
-// wanted, only the death slot of each factor is wanted.
+// EVERY OP BUT THREE IS SLOT-ALIGNED, and that is what makes the demand propagate straight through
+// an expression: if only the death slot of a product is wanted, only the death slot of each factor
+// is wanted. The exceptions are the two finalising ops and `acc`.
 //
-// THE OP THAT WILL BREAK THIS IS ALREADY NAMED IN THE SPECIFICATION. `accumulate`, the integral
-// from nu up to t, is deferred to liability valuation, and its slot i reads every slot before i --
-// so wanting one slot of its result means wanting all the earlier slots of its argument. A gather,
-// a shift or a running total is the same shape. Anything of that kind must be handled by name here
-// rather than falling into the general case, which is why this asks the question explicitly instead
-// of assuming.
+// `acc` IS THE RUNNING INTEGRAL from nu up to t, which present values are built on. Its slot i
+// reads every slot before i, so wanting one slot of its result means wanting all the midpoints of
+// its argument. It is a vector op by category, so this function answers true for it, and the pass
+// below handles it BY NAME before the general case. A gather, a shift or a running total would be
+// the same shape, and anything of that kind must be handled by name in the same way.
 inline bool isSlotAligned(Op op)
 {
     switch (opInfo(op).category)
@@ -124,6 +123,17 @@ inline std::vector<SlotDemand> passComputeSlotDemand(const Block& block)
 
         const SlotDemand wanted = demand.at(instruction.result);
         if (!wanted.any()) { continue; } // Nothing reads this, so nothing it reads is needed for it.
+
+        // THE ONE VECTOR OP THAT IS NOT SLOT-ALIGNED. The running integral at any slot, the death
+        // slot included, is built from the midpoint slots before it, so whichever slots of the
+        // result are wanted, it is the midpoints of the argument that are read. The death slot of
+        // the argument is never read: the integral up to tau is the sum over the intervals.
+        if (instruction.op == Op::Acc)
+        {
+            const OperandId argument = instruction.args[0];
+            if (isVector(argument)) { demand.at(argument).midpoints = true; }
+            continue;
+        }
 
         for (uint8_t i = 0; i < instruction.argCount; ++i)
         {

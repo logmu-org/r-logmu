@@ -44,10 +44,14 @@ features that often come from how the data was recorded.
 
 There are two charts:
 \itemize{
-\item \code{"exposure"} has the number of records under observation through time, and
-the number that joined, left and died in each month. It needs an \code{exp_data}.
+\item \code{"exposure"} has the number of individuals under observation through time,
+and the number that joined, left and died in each month. It needs an
+\code{exp_data}.
 \item \code{"birth"} has the number of births by day of the year and by year.
 }
+
+A record with a \code{count} stands for that many individuals, so the charts are
+those of the same data with every such record written out \code{count} times.
 }
 \details{
 Bars are grey unless they are part of a finding, when they are red and carry
@@ -62,7 +66,9 @@ Under the title of a panel is
 }
 
 Records that start at \code{exp_start} or end at \code{exp_end} are not counted as
-joining or leaving. Every record counts once, whatever its \code{count}.
+joining or leaving. The first panel is called 'Records under observation'
+unless the data has a \code{count} column, when it is 'Individuals under
+observation'.
 }
 \examples{
 lives <- data.frame(birth = datey::datey(seq(1930, 1950, length.out = 2000)))

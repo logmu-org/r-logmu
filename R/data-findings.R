@@ -15,8 +15,11 @@
 # about it, so a test that could not have found a fault of a stated size is
 # 'inconclusive' and not a pass.
 #
-# RECORDS ARE COUNTED, not `count`, because the tests compare with chance and a
-# record with a `count` of 100 is not 100 independent births.
+# INDIVIDUALS ARE COUNTED, not records: a record with a `count` stands for that
+# many identical records, so every number here is a total of counts and the
+# result is the same as for the records written out one by one. A `count` need
+# not be whole, which is why the probabilities are written as gamma and beta
+# integrals. Data with no `count` is counted in whole numbers as before.
 
 #' Findings in an `exp_data` or a `val_data`
 #'
@@ -57,7 +60,7 @@
 #' arisen by chance in data of that size:
 #'
 #' - `JOIN-SPIKE` and `EXIT-SPIKE` compare each month with the median month. The
-#' excess must be more than 1% of all the records. Records that start at
+#' excess must be more than 1% of all the individuals. Records that start at
 #' `exp_start` or end at `exp_end` are left out.
 #' - `DEATHS-LATE` compares the last three months with the same months in earlier
 #' years, allowing for the time under observation but not for age. The shortfall must be more
@@ -71,7 +74,7 @@
 #' - `BIRTH-YEAR` compares with the highest of the two years before and the two
 #' years after. The count must be more than twice that. A year also fails,
 #' however small its count, if ten or more years with no births separate it from
-#' the main group of years, unless 10% or more of all the records are cut off in
+#' the main group of years, unless 10% or more of all the individuals are cut off in
 #' that way. This part does not depend on `significance`.
 #'
 #' `significance` is how unlikely is unlikely enough. The default is 0.001, or 1
@@ -90,14 +93,18 @@
 #' test that passes is reported as having too little data unless it would have
 #' found:
 #'
-#' - 10% of all the records joining or leaving in one month
+#' - 10% of all the individuals joining or leaving in one month
 #' - half of the deaths in the last three months missing
-#' - 2% of all the records having the same wrong day, or the same wrong year, of
+#' - 2% of all the individuals having the same wrong day, or the same wrong year, of
 #' birth
 #' - twice as many births as expected on the first of the other months.
 #'
 #' @section Counting:
-#' Every record counts once, whatever its `count`.
+#' A record with a `count` stands for that many individuals, and it is
+#' individuals that are counted. The findings are those of the same data with
+#' every such record written out `count` times, so data that has been grouped
+#' with dates of birth put on one day of the year will have findings about
+#' those dates. Without a `count` column each record is one individual.
 #'
 #' @seealso [summary()][summary_of_data] for the list and
 #' [autoplot()][plot_of_data] for the charts.
@@ -132,11 +139,13 @@ significance_text <- function(significance) {
   paste("Tested at", format(significance, digits = 3L))
 }
 
-count_text <- function(x) format(round(x), big.mark = ",", scientific = FALSE, trim = TRUE)
+# To one decimal place because a total of counts need not be whole. A whole
+# number has no decimal point.
+count_text <- function(x) format(round(x, 1L), big.mark = ",", scientific = FALSE, trim = TRUE)
 
 # What is usual is often an average, and below ten its first decimal matters.
 usual_text <- function(x) {
-  if (x >= 10 || x == round(x)) count_text(x) else format(round(x, 1L), trim = TRUE)
+  if (x >= 10 || x == round(x)) count_text(round(x)) else format(round(x, 1L), trim = TRUE)
 }
 
 day_text <- function(day) {
@@ -146,14 +155,40 @@ day_text <- function(day) {
 
 ###### Counts ######
 
+# The `count` of each record, or `NULL` if the data has none, in which case
+# every record is one individual.
+data_weight <- function(data) {
+  if ("count" %in% names(data)) as.double(data$count)
+}
+
+# The number of individuals in each of `bins` bins, as `tabulate()` gives for
+# records.
+tally <- function(bin, bins, weight) {
+  if (is.null(weight)) return(tabulate(bin, bins))
+  keep <- !is.na(bin) & bin >= 1L & bin <= bins
+  sums <- rowsum(weight[keep], bin[keep])
+  result <- numeric(bins)
+  result[as.integer(rownames(sums))] <- sums[, 1L]
+  result
+}
+
+# The number of individuals for whom `which` is true.
+total_where <- function(which, weight) {
+  if (is.null(weight)) sum(which) else sum(weight[which])
+}
+
 # Everything the tests and the charts need from the data, in clicks and counts.
+# `records` is the number of individuals.
 data_counts <- function(data) {
+  weight <- data_weight(data)
   birth <- datey::to_ymdf(data$birth)
   first_year <- if (length(birth$year) > 0L) min(birth$year) else 0L
+  year <- birth$year - first_year + 1L
   result <- list(
-    records = nrow(data),
-    birth_day = tabulate(month_first_days[birth$month] + birth$day - 1L, 366L),
-    birth_year = if (length(birth$year) > 0L) tabulate(birth$year - first_year + 1L) else integer(),
+    records = if (is.null(weight)) nrow(data) else sum(weight),
+    weight = weight,
+    birth_day = tally(month_first_days[birth$month] + birth$day - 1L, 366L, weight),
+    birth_year = if (length(year) > 0L) tally(year, max(year), weight) else integer(),
     first_year = first_year
   )
   if (!is_exp_data(data)) return(result)
@@ -168,15 +203,18 @@ data_counts <- function(data) {
   month_count <- length(edges) - 1L
   # A start on an edge is in the month it begins, and an end on an edge is in
   # the month it finishes: the end of 31 March is in March.
-  in_month <- function(x, left_open) {
-    tabulate(findInterval(x, edges, left.open = left_open, rightmost.closed = TRUE), month_count)
+  in_month <- function(x, keep, left_open) {
+    tally(
+      findInterval(x[keep], edges, left.open = left_open, rightmost.closed = TRUE),
+      month_count, weight[keep]
+    )
   }
   c(result, list(
     period_start = period_start, period_end = period_end,
     from = from, to = to, died = died, edges = edges,
-    joined = in_month(from[from > period_start], FALSE),
-    left = in_month(to[!died & to < period_end], TRUE),
-    deaths = in_month(to[died], TRUE)
+    joined = in_month(from, from > period_start, FALSE),
+    left = in_month(to, !died & to < period_end, TRUE),
+    deaths = in_month(to, died, TRUE)
   ))
 }
 
@@ -201,18 +239,29 @@ month_text <- function(counts, month) {
 
 ###### Tests ######
 
-# The probability of `count` or more.
+# The probability of `count` or more. This is what `ppois(count - 1, usual,
+# lower.tail = FALSE)` works out for a whole `count`, written as the gamma
+# integral so that it holds for one that is not.
 chance_poisson <- function(count, usual) {
-  stats::ppois(count - 1, usual, lower.tail = FALSE)
+  stats::pgamma(usual, count)
+}
+
+# The probability of `count` or more out of `size`, each with probability
+# `chance`. This is what `pbinom(count - 1, size, chance, lower.tail = FALSE)`
+# works out for whole numbers, written as the beta integral so that it holds for
+# numbers that are not.
+chance_binomial <- function(count, size, chance) {
+  possible <- count <= size
+  result <- numeric(length(count))
+  result[possible] <- stats::pbeta(chance, count[possible], size - count[possible] + 1)
+  result
 }
 
 # The probability of `count` or more births on `days` days given that `ordinary`
 # fell on the ordinary days. Conditioning on the total allows for the average
 # being an estimate, which matters in a small dataset.
 chance_births <- function(count, days, ordinary) {
-  stats::pbinom(
-    count - 1, count + ordinary, days / (days + length(ordinary_days)), lower.tail = FALSE
-  )
+  chance_binomial(count, count + ordinary, days / (days + length(ordinary_days)))
 }
 
 # The probability of `recent` deaths or fewer out of `recent + earlier`, given
@@ -270,8 +319,13 @@ test_deaths_late <- function(counts, significance) {
   code <- "DEATHS-LATE"
   year <- as.double(unclass(datey::durationy(1)))
   quarter <- year / 4
-  deaths_in <- function(from, to) sum(counts$died & counts$to > from & counts$to <= to)
-  time_in <- function(from, to) sum(pmax(0, pmin(counts$to, to) - pmax(counts$from, from)))
+  deaths_in <- function(from, to) {
+    total_where(counts$died & counts$to > from & counts$to <= to, counts$weight)
+  }
+  time_in <- function(from, to) {
+    time <- pmax(0, pmin(counts$to, to) - pmax(counts$from, from))
+    if (is.null(counts$weight)) sum(time) else sum(counts$weight * time)
+  }
 
   compare <- function(back) {
     to <- counts$period_end - (back - 1) * quarter
@@ -333,9 +387,7 @@ test_birth_days <- function(counts, significance) {
     firsts > 1.1 * usual_firsts
 
   limit <- significance / length(ordinary_days)
-  chance_day <- function(births) {
-    stats::pbinom(births - 1, ordinary, 1 / length(ordinary_days), lower.tail = FALSE)
-  }
+  chance_day <- function(births) chance_binomial(births, ordinary, 1 / length(ordinary_days))
   days <- ordinary_days[chance_day(count[ordinary_days]) < limit & count[ordinary_days] > 1.5 * usual]
 
   list(

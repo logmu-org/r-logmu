@@ -35,6 +35,14 @@
 #'   than death: withdrawal, transfer out, a record closed. `NA` means no such
 #'   date. Absent, no life has one.
 #'
+#' `lives` may also have a `count` column, checked as it is in [exp_data()]. A
+#' row with a count stands for that many people, and each of them is simulated
+#' separately, so the result has that many records for the row and no `count`
+#' column. A count that is not a whole number is an error here, because a part
+#' of a person cannot be given a death of their own. A row with a nil count is
+#' dropped. The result can be large: it starts with as many records as the
+#' counts add up to.
+#'
 #' Each life is observed from `max(E2R_start, exp_start)` to the earliest of
 #' its death, its `E2R_cap` and `exp_end`. A death before the cap is a death and
 #' the cap plays no part; a life still alive at the cap is censored there. Lives
@@ -163,6 +171,15 @@ simulate_population <- function(lives, exp_start, exp_end) {
     stop("Every column of `lives` must have the same length as `birth`.", call. = FALSE)
   }
 
+  # ONE ROW FOR EACH PERSON FROM HERE ON, so that everybody a row stands for
+  # gets a draw of their own. Nothing below knows there was a count.
+  if ("count" %in% names(lives)) {
+    lives <- simulate_each_person(lives)
+    birth <- lives[["birth"]]
+    n <- length(birth)
+    if (n == 0L) stop("Every row of `lives` has a `count` of nil.", call. = FALSE)
+  }
+
   exp_start <- get_single_valid_datey(exp_start)
   exp_end <- get_single_valid_datey(exp_end)
   if (!(exp_start < exp_end)) stop("`exp_start` must be before `exp_end`.", call. = FALSE)
@@ -181,6 +198,27 @@ simulate_population <- function(lives, exp_start, exp_end) {
 
   list(columns = columns, from = from[observed], to = to[observed],
        exp_start = exp_start, exp_end = exp_end)
+}
+
+# `lives` with each row repeated as many times as its `count`, and the column
+# gone. The count is checked by the code that checks it in `exp_data()` and
+# `val_data()`. The whole-number test is this function's own: data may hold a
+# count of 2.5, but half a person cannot be simulated.
+simulate_each_person <- function(lives) {
+  check_column_is_valid(lives, "count")
+  count <- lives[["count"]]
+  fractional <- count != round(count)
+  if (any(fractional)) {
+    stop("`simulate_exp_data()` needs every `count` in `lives` to be a whole number, because ",
+         "each person is simulated separately: see ", describe_rows(fractional), ".", call. = FALSE)
+  }
+  rows <- rep(seq_along(count), count)
+  lives[["count"]] <- NULL
+  lapply(lives, function(column) {
+    result <- column[rows]
+    attributes(result) <- attributes(column)
+    result
+  })
 }
 
 # A per-life bound clipped to the period, as a `datey`: the later of a start

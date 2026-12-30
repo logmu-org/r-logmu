@@ -24,9 +24,13 @@
 #'
 #' There are two charts:
 #'
-#' - `"exposure"` has the number of records under observation through time, and
-#' the number that joined, left and died in each month. It needs an `exp_data`.
+#' - `"exposure"` has the number of individuals under observation through time,
+#' and the number that joined, left and died in each month. It needs an
+#' `exp_data`.
 #' - `"birth"` has the number of births by day of the year and by year.
+#'
+#' A record with a `count` stands for that many individuals, so the charts are
+#' those of the same data with every such record written out `count` times.
 #'
 #' @details
 #' Bars are grey unless they are part of a finding, when they are red and carry
@@ -40,7 +44,9 @@
 #' - a green tick if there is neither.
 #'
 #' Records that start at `exp_start` or end at `exp_end` are not counted as
-#' joining or leaving. Every record counts once, whatever its `count`.
+#' joining or leaving. The first panel is called 'Records under observation'
+#' unless the data has a `count` column, when it is 'Individuals under
+#' observation'.
 #'
 #' @param object,x An `exp_data` or a `val_data`, or for `print()` and
 #' `grid.draw()` the result of `autoplot()`.
@@ -157,8 +163,10 @@ exposure_panels <- function(counts, results) {
     )
   }
   list(
-    list(name = "Records under observation", results = list(), pass = NULL,
-         plot = observed_panel(counts, results, x_scale)),
+    list(
+      name = if (is.null(counts$weight)) "Records under observation" else "Individuals under observation",
+      results = list(), pass = NULL, plot = observed_panel(counts, results, x_scale)
+    ),
     bars("joined", "Joined in the month"),
     bars("left", "Left in the month"),
     bars("deaths", "Died in the month")
@@ -318,7 +326,13 @@ observed_panel <- function(counts, results, x_scale) {
   at <- sort(unique(c(
     seq(counts$period_start, counts$period_end, length.out = 1000L), counts$edges
   )))
-  observed <- function(t) findInterval(t, sort(counts$from)) - findInterval(t, sort(counts$to))
+  # The number of individuals whose `when` is at or before each `t`.
+  reached <- function(t, when) {
+    if (is.null(counts$weight)) return(findInterval(t, sort(when)))
+    order <- order(when)
+    c(0, cumsum(counts$weight[order]))[findInterval(t, when[order]) + 1L]
+  }
+  observed <- function(t) reached(t, counts$from) - reached(t, counts$to)
   # Nobody is under observation at the very end, so the line stops just short.
   at <- at[at < counts$period_end]
   line <- data.frame(x = clicks_to_years(at), y = observed(at))

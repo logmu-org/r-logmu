@@ -24,8 +24,13 @@
 #' features that often come from how the data was recorded, such as too many
 #' births on 1 January.
 #'
-#' Every record counts once, whatever its `count`, and dates are those left after
-#' trimming to the experience period.
+#' A record with a `count` stands for that many individuals, and every figure is
+#' for individuals: it is what the same data would give with every such record
+#' written out `count` times. The one exception is the `count` column itself,
+#' which is described record by record. Without a `count` column each record is
+#' one individual.
+#'
+#' Dates are those left after trimming to the experience period.
 #'
 #' @details
 #' What is given depends on the type of the column:
@@ -42,11 +47,18 @@
 #' - A column that **logmu** cannot read (see `on_unreadable` in [exp_data()]) has
 #' none of these.
 #'
-#' `Commonest` has the five values with the most records, and the number of
-#' records for each. Only values that occur more than once are included, so there
-#' is no `Commonest` if every valid value is different, as in a column of
+#' `Commonest` has the five values with the most individuals, and the number of
+#' individuals for each. Only values that occur more than once are included, so
+#' there is no `Commonest` if every valid value is different, as in a column of
 #' identifiers. '+ others' means that at least one value left out has as many
-#' records as the last one shown.
+#' individuals as the last one shown.
+#'
+#' The quartiles are those of [stats::quantile()]. With a `count` that is not
+#' whole, a value is taken to fill a stretch as long as its count in the list of
+#' values in order.
+#'
+#' The first line has the number of records and, if there is a `count` column,
+#' the number of individuals.
 #'
 #' Dates are printed to one decimal place of a day and numbers to four significant
 #' figures. The figures in the list are not rounded.
@@ -87,8 +99,14 @@ NULL
 summary.logmu_data <- function(object, significance = 0.001, ...) {
   significance <- check_significance(significance)
   results <- data_findings(data_counts(object), significance)
+  weight <- data_weight(object)
+  columns <- unclass(object)[names(object)]
   structure(
-    lapply(unclass(object)[names(object)], summarise_column),
+    # `count` is the exception: it is described record by record.
+    Map(
+      function(column, name) summarise_column(column, if (name != "count") weight),
+      columns, names(columns)
+    ),
     header = summary_header(object),
     findings = findings_table(results),
     unknown = findings_unknown(results),
@@ -102,7 +120,9 @@ summary_header <- function(data) {
   counted <- function(n, noun) {
     paste0(format(n, big.mark = ",", scientific = FALSE), " ", noun, if (n != 1L) "s")
   }
-  size <- paste0(counted(nrow(data), "record"), ", ", counted(length(data), "column"))
+  weight <- data_weight(data)
+  individuals <- if (!is.null(weight)) paste0(" (", counted(sum(weight), "individual"), ")")
+  size <- paste0(counted(nrow(data), "record"), individuals, ", ", counted(length(data), "column"))
   if (is_exp_data(data)) {
     start <- exp_start(data)
     end <- exp_end(data)
@@ -144,42 +164,68 @@ print.summary.logmu_data <- function(x, ...) {
 commonest_shown <- 5L
 
 # The figures for one column, as a named list with its kind as an attribute.
-summarise_column <- function(column) {
+# `weight` is the `count` of each record, or `NULL` for every record to be one
+# individual.
+summarise_column <- function(column, weight = NULL) {
   if (is_category_codes(column)) {
     codes <- category_domain_codes(column)
     column_domain <- domain(column)
-    return(summarise_category(codes[codes != 0L], length(codes), "category", "Invalid",
+    return(summarise_category(codes, codes != 0L, weight, "category", "Invalid",
                               function(codes) category_text(column_domain, codes)))
   }
   if (is_naxp_encoded(column)) {
     codes <- naxp_codes(column)
     naxp <- naxp_of(column)
-    return(summarise_category(codes[codes != 0], length(codes), "naxp", "Invalid",
+    return(summarise_category(codes, codes != 0, weight, "naxp", "Invalid",
                               function(codes) naxp_decode_codes(new_naxp_encoded_codes(codes, naxp))))
   }
   if (datey::is_datey(column)) {
-    return(summarise_quantity(column, "date", function(clicks) datey::datey(clicks_to_years(clicks))))
+    return(summarise_quantity(column, weight, "date", function(clicks) datey::datey(clicks_to_years(clicks))))
   }
   if (datey::is_durationy(column)) {
-    return(summarise_quantity(column, "duration", function(clicks) datey::durationy(clicks_to_years(clicks))))
+    return(summarise_quantity(
+      column, weight, "duration", function(clicks) datey::durationy(clicks_to_years(clicks))
+    ))
   }
   if (is.factor(column) || is_pure_text(column)) {
     text <- as.character(column)
-    return(summarise_category(text[!is.na(text)], length(text), "text", "Missing", identity))
+    return(summarise_category(text, !is.na(text), weight, "text", "Missing", identity))
   }
   if (is_pure_logical(column)) {
     return(structure(
       list(
-        True = sum(column, na.rm = TRUE),
-        False = sum(!column, na.rm = TRUE),
-        Missing = sum(is.na(column))
+        True = total_where(column & !is.na(column), weight),
+        False = total_where(!column & !is.na(column), weight),
+        Missing = total_where(is.na(column), weight)
       ),
       kind = "logical"
     ))
   }
-  if (is_pure_numeric(column)) return(summarise_quantity(column, "number", identity))
+  if (is_pure_numeric(column)) return(summarise_quantity(column, weight, "number", identity))
 
   structure(list(), kind = "not readable by logmu")
+}
+
+# The quartiles of `values` where each stands for `weight` individuals. The
+# values in order are taken to lie end to end, each filling a stretch as long as
+# its weight, and the rule of `stats::quantile()` is applied to that line: for
+# whole weights the result is that of the values written out.
+weighted_quartiles <- function(values, weight) {
+  order <- order(values)
+  values <- values[order]
+  reach <- cumsum(weight[order])
+  size <- reach[length(reach)]
+  # The value at a place along the line. Place 1 is the first individual.
+  value_at <- function(place) {
+    values[pmin(findInterval(pmin(place, size), reach, left.open = TRUE) + 1L, length(values))]
+  }
+  index <- 1 + max(size - 1, 0) * c(0.25, 0.5, 0.75)
+  low <- value_at(floor(index))
+  high <- value_at(ceiling(index))
+  part <- index - floor(index)
+  between <- part > 0 & high != low
+  low[between] <- (1 - part[between]) * low[between] + part[between] * high[between]
+  low
 }
 
 clicks_to_years <- function(clicks) {
@@ -188,36 +234,46 @@ clicks_to_years <- function(clicks) {
 
 # A date or a duration is worked out in clicks and rounded to the nearest, then
 # `restore` turns it back.
-summarise_quantity <- function(column, kind, restore) {
+summarise_quantity <- function(column, weight, kind, restore) {
   values <- as.double(unclass(column))
   is_missing <- is.na(values)
   values <- values[!is_missing]
+  present <- weight[!is_missing]
 
   figures <- if (length(values) == 0L) {
     rep(NA_real_, 6L)
-  } else {
+  } else if (is.null(weight)) {
     quartiles <- stats::quantile(values, c(0.25, 0.5, 0.75), names = FALSE)
     c(min(values), quartiles[1:2], mean(values), quartiles[3L], max(values))
+  } else {
+    quartiles <- weighted_quartiles(values, present)
+    c(min(values), quartiles[1:2], sum(present * values) / sum(present), quartiles[3L], max(values))
   }
   if (kind != "number") figures <- round(figures)
 
   result <- lapply(figures, restore)
   names(result) <- c("Min", "Q1", "Median", "Mean", "Q3", "Max")
-  structure(c(result, list(Missing = sum(is_missing))), kind = kind)
+  structure(c(result, list(Missing = total_where(is_missing, weight))), kind = kind)
 }
 
-# `valid` is the codes, or the text, of the valid records only. Codes are
-# counted as they are: `text_of` is given the few that are shown.
-summarise_category <- function(valid, record_count, kind, invalid_label, text_of) {
+# `values` is the codes, or the text, of every record and `is_valid` says which
+# are valid. Codes are counted as they are: `text_of` is given the few that are
+# shown.
+summarise_category <- function(values, is_valid, weight, kind, invalid_label, text_of) {
+  valid <- values[is_valid]
   distinct <- unique(valid)
-  result <- list(Valid = length(valid), Invalid = record_count - length(valid), Distinct = length(distinct))
+  result <- list(
+    Valid = total_where(is_valid, weight),
+    Invalid = total_where(!is_valid, weight),
+    Distinct = length(distinct)
+  )
   names(result)[[2L]] <- invalid_label
 
   # Ties go in order of code, or alphabetically in the C locale, so that the
   # result does not depend on the order of the records or on the platform.
   distinct <- sort(distinct, method = "radix")
-  counts <- tabulate(match(valid, distinct), length(distinct))
-  repeated <- which(counts > 1L)
+  counts <- tally(match(valid, distinct), length(distinct), weight[is_valid])
+  repeated <- which(counts > 1)
   if (length(repeated) > 0L) {
     ranked <- repeated[order(-counts[repeated], method = "radix")]
     top <- ranked[seq_len(min(commonest_shown, length(ranked)))]
@@ -253,6 +309,7 @@ short_datey_text <- function(date) {
 }
 
 describe_commonest <- function(commonest, others) {
-  text <- paste0(encodeString(names(commonest)), " (", commonest, ")", collapse = ", ")
+  number <- vapply(commonest, summary_figure_text, "")
+  text <- paste0(encodeString(names(commonest)), " (", number, ")", collapse = ", ")
   if (others) paste(text, "+ others") else text
 }
